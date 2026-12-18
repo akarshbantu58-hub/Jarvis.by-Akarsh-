@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.core.JarvisCoreState
 import com.example.settings.AnimationIntensity
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -57,12 +58,12 @@ fun JarvisCoreOrb(
     }
 
     val durationMs = when (intensity) {
-        AnimationIntensity.LOW -> 9000
-        AnimationIntensity.BALANCED -> 5200
-        AnimationIntensity.HIGH -> 3200
+        AnimationIntensity.LOW -> 8400
+        AnimationIntensity.BALANCED -> 4600
+        AnimationIntensity.HIGH -> 2800
     }
 
-    val transition = rememberInfiniteTransition(label = "jarvis_core_anim")
+    val transition = rememberInfiniteTransition(label = "jarvis_siri_core")
     val rotationAngle by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -73,17 +74,17 @@ fun JarvisCoreOrb(
             ),
             repeatMode = RepeatMode.Restart
         ),
-        label = "core_rotation"
+        label = "siri_rotation"
     )
 
     val pulse by transition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.06f,
+        initialValue = 0.90f,
+        targetValue = 1.07f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
+            animation = tween(1500, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "core_pulse"
+        label = "siri_pulse"
     )
 
     val stateLabel = when (state) {
@@ -99,21 +100,22 @@ fun JarvisCoreOrb(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "JARVIS holographic core, status $stateLabel" }
+            .semantics { contentDescription = "JARVIS Liquid Glass core, status $stateLabel" }
             .testTag("jarvis_core_orb")
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val maxRadius = (minOf(this.size.width, this.size.height) / 2f) * 0.92f
-            val boost = (audioLevel.coerceIn(0f, 1f) * 0.14f)
+            val boost = audioLevel.coerceIn(0f, 1f) * 0.16f
 
-            // Outer ambient holographic glow
+            // 1. Multi-spectrum Siri aura halo
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        activeColor.copy(alpha = 0.28f + boost),
-                        activeColor.copy(alpha = 0.06f),
+                        activeColor.copy(alpha = 0.34f + boost),
+                        Color(0xFF6366F1).copy(alpha = 0.18f),
+                        Color(0xFFEC4899).copy(alpha = 0.08f),
                         Color.Transparent
                     ),
                     center = center,
@@ -123,109 +125,131 @@ fun JarvisCoreOrb(
                 center = center
             )
 
-            // Outer rotating segmented ring
+            // 2. Iridescent swirling Liquid Glass rim
             rotate(degrees = rotationAngle, pivot = center) {
-                val outerR = maxRadius * 0.90f
-                val strokeW = if (intensity == AnimationIntensity.LOW) 3f else 5f
-                val segmentCount = if (state == JarvisCoreState.THINKING) 6 else 4
-                val gapDeg = 20f
-                val sweep = (360f / segmentCount) - gapDeg
-                for (i in 0 until segmentCount) {
-                    drawArc(
-                        color = activeColor.copy(alpha = 0.85f),
-                        startAngle = i * (360f / segmentCount),
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = Offset(center.x - outerR, center.y - outerR),
-                        size = Size(outerR * 2f, outerR * 2f),
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
+                val rimR = maxRadius * 0.84f
+                val spectrum = listOf(
+                    activeColor,
+                    Color(0xFF38BDF8),
+                    Color(0xFF818CF8),
+                    Color(0xFFC084FC),
+                    Color(0xFFF472B6),
+                    activeColor
+                )
+                drawCircle(
+                    brush = Brush.sweepGradient(colors = spectrum, center = center),
+                    radius = rimR,
+                    center = center,
+                    style = Stroke(width = if (intensity == AnimationIntensity.LOW) 4f else 7f)
+                )
+            }
+
+            // 3. Translucent frosted glass sphere backing
+            val glassR = maxRadius * 0.78f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF0A1428).copy(alpha = 0.82f),
+                        Color(0xFF040914).copy(alpha = 0.92f)
+                    ),
+                    center = center,
+                    radius = glassR
+                ),
+                radius = glassR,
+                center = center
+            )
+
+            // 4. Overlapping Siri liquid ribbons inside the glass orb
+            if (intensity != AnimationIntensity.LOW) {
+                val ribbonCount = 3
+                for (i in 0 until ribbonCount) {
+                    val offsetDeg = rotationAngle * (if (i % 2 == 0) 1.2f else -1.5f) + (i * 120f)
+                    rotate(degrees = offsetDeg, pivot = center) {
+                        val lobeOffset = Offset(
+                            center.x + (maxRadius * 0.14f),
+                            center.y
+                        )
+                        val lobeColor = when (i) {
+                            0 -> activeColor
+                            1 -> Color(0xFFA855F7)
+                            else -> Color(0xFFEC4899)
+                        }
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    lobeColor.copy(alpha = 0.55f + boost),
+                                    lobeColor.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                ),
+                                center = lobeOffset,
+                                radius = maxRadius * 0.56f
+                            ),
+                            radius = maxRadius * 0.56f,
+                            center = lobeOffset
+                        )
+                    }
                 }
             }
 
-            // Counter-rotating inner holographic ring
-            rotate(degrees = -rotationAngle * 1.4f, pivot = center) {
-                val innerR = maxRadius * 0.72f
-                drawArc(
-                    color = secondaryColor.copy(alpha = 0.7f),
-                    startAngle = 15f,
-                    sweepAngle = 135f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - innerR, center.y - innerR),
-                    size = Size(innerR * 2f, innerR * 2f),
-                    style = Stroke(width = 3.5f, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = activeColor.copy(alpha = 0.55f),
-                    startAngle = 195f,
-                    sweepAngle = 135f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - innerR, center.y - innerR),
-                    size = Size(innerR * 2f, innerR * 2f),
-                    style = Stroke(width = 3.5f, cap = StrokeCap.Round)
-                )
-            }
-
-            // Speaking or Listening audio-reactive radial waveform ticks
+            // 5. Audio-reactive radial Siri waveform
             if ((state == JarvisCoreState.SPEAKING || state == JarvisCoreState.LISTENING) &&
                 intensity != AnimationIntensity.LOW
             ) {
-                val bars = 24
-                val baseR = maxRadius * 0.54f
+                val bars = 28
+                val baseR = maxRadius * 0.52f
                 for (i in 0 until bars) {
-                    val rad = Math.toRadians((i * (360.0 / bars)) + rotationAngle * 0.4)
+                    val rad = Math.toRadians((i * (360.0 / bars)) + rotationAngle * 0.5)
                     val waveFactor = if (state == JarvisCoreState.SPEAKING) {
-                        0.4f + 0.6f * kotlin.math.abs(sin(Math.toRadians(rotationAngle * 3.0 + i * 28.0)).toFloat())
+                        0.45f + 0.55f * abs(sin(Math.toRadians(rotationAngle * 3.2 + i * 24.0)).toFloat())
                     } else {
-                        0.3f + audioLevel.coerceIn(0.1f, 1f)
+                        0.32f + audioLevel.coerceIn(0.12f, 1f)
                     }
-                    val len = maxRadius * 0.14f * waveFactor
-                    val start = Offset(
-                        center.x + (baseR * cos(rad)).toFloat(),
-                        center.y + (baseR * sin(rad)).toFloat()
-                    )
-                    val end = Offset(
-                        center.x + ((baseR + len) * cos(rad)).toFloat(),
-                        center.y + ((baseR + len) * sin(rad)).toFloat()
-                    )
+                    val len = maxRadius * 0.15f * waveFactor
                     drawLine(
-                        color = activeColor.copy(alpha = 0.9f),
-                        start = start,
-                        end = end,
+                        color = Color.White.copy(alpha = 0.88f),
+                        start = Offset(
+                            center.x + (baseR * cos(rad)).toFloat(),
+                            center.y + (baseR * sin(rad)).toFloat()
+                        ),
+                        end = Offset(
+                            center.x + ((baseR + len) * cos(rad)).toFloat(),
+                            center.y + ((baseR + len) * sin(rad)).toFloat()
+                        ),
                         strokeWidth = 3f,
                         cap = StrokeCap.Round
                     )
                 }
             }
 
-            // Executing task progress arc
+            // 6. Task execution arc
             if (state == JarvisCoreState.EXECUTING) {
-                val progR = maxRadius * 0.80f
+                val progR = maxRadius * 0.88f
                 drawArc(
                     color = activeColor,
                     startAngle = -90f,
-                    sweepAngle = (taskProgress.coerceIn(0.05f, 1f)) * 360f,
+                    sweepAngle = taskProgress.coerceIn(0.06f, 1f) * 360f,
                     useCenter = false,
                     topLeft = Offset(center.x - progR, center.y - progR),
                     size = Size(progR * 2f, progR * 2f),
-                    style = Stroke(width = 7f, cap = StrokeCap.Round)
+                    style = Stroke(width = 6f, cap = StrokeCap.Round)
                 )
             }
 
-            // Central reactor sphere
-            val coreR = maxRadius * (0.42f + boost * 0.25f)
-            drawCircle(
-                brush = Brush.radialGradient(
+            // 7. Apple Liquid Glass top specular highlight arc
+            val specR = maxRadius * 0.72f
+            drawArc(
+                brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        activeColor.copy(alpha = 0.78f),
-                        activeColor.copy(alpha = 0.18f)
-                    ),
-                    center = center,
-                    radius = coreR
+                        Color.White.copy(alpha = 0.45f),
+                        Color.Transparent
+                    )
                 ),
-                radius = coreR,
-                center = center
+                startAngle = -145f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(center.x - specR, center.y - specR),
+                size = Size(specR * 2f, specR * 2f),
+                style = Stroke(width = 3.5f, cap = StrokeCap.Round)
             )
         }
 
@@ -233,7 +257,7 @@ fun JarvisCoreOrb(
             Text(
                 text = "J.A.R.V.I.S",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onBackground
+                color = Color.White
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(

@@ -85,6 +85,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SiriInvocationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true"
+            android:theme="@style/Theme.MyApplication" />
+
         <!-- Wake-Word Microphone Foreground Service -->
         <service
             android:name=".wakeword.WakeWordService"

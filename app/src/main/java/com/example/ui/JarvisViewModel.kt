@@ -346,6 +346,20 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun setGeminiModel(model: String) = viewModelScope.launch { container.settingsRepository.setGeminiModel(model) }
     fun setLanguage(lang: AssistantLanguage) = viewModelScope.launch { container.settingsRepository.setLanguage(lang) }
     fun setWakePhrase(phrase: String) = viewModelScope.launch { container.settingsRepository.setWakePhrase(phrase) }
+    fun setScreenOffWakeEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            container.settingsRepository.setScreenOffWakeEnabled(enabled)
+            if (wakeServiceRunning.value) {
+                WakeWordService.startService(context)
+            }
+        }
+    }
+    fun openBatteryOptimizationSettings(context: Context) {
+        context.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
     fun setWakeSensitivity(value: Float) = viewModelScope.launch { container.settingsRepository.setWakeWordSensitivity(value) }
     fun setListeningMode(mode: ListeningMode) = viewModelScope.launch { container.settingsRepository.setListeningMode(mode) }
     fun setTtsSpeed(speed: Float) = viewModelScope.launch { container.settingsRepository.setTtsSpeed(speed) }

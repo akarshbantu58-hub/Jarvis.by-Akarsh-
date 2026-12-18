@@ -47,6 +47,7 @@ data class JarvisSettings(
     val language: AssistantLanguage = AssistantLanguage.EN_IN,
     val wakePhrase: String = "Hey JARVIS",
     val wakeWordEnabled: Boolean = false,
+    val screenOffWakeEnabled: Boolean = false,
     val wakeWordSensitivity: Float = 0.65f,
     val listeningMode: ListeningMode = ListeningMode.HYBRID,
     val ttsSpeed: Float = 1.0f,
@@ -71,6 +72,7 @@ class SettingsRepository(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val WAKE_PHRASE = stringPreferencesKey("wake_phrase")
         val WAKE_WORD_ENABLED = booleanPreferencesKey("wake_word_enabled")
+        val SCREEN_OFF_WAKE_ENABLED = booleanPreferencesKey("screen_off_wake_enabled")
         val WAKE_SENSITIVITY = floatPreferencesKey("wake_sensitivity")
         val LISTENING_MODE = stringPreferencesKey("listening_mode")
         val TTS_SPEED = floatPreferencesKey("tts_speed")
@@ -95,6 +97,7 @@ class SettingsRepository(private val context: Context) {
             language = runCatching { AssistantLanguage.valueOf(prefs[Keys.LANGUAGE] ?: "EN_IN") }.getOrDefault(AssistantLanguage.EN_IN),
             wakePhrase = prefs[Keys.WAKE_PHRASE] ?: "Hey JARVIS",
             wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
+            screenOffWakeEnabled = prefs[Keys.SCREEN_OFF_WAKE_ENABLED] ?: false,
             wakeWordSensitivity = prefs[Keys.WAKE_SENSITIVITY] ?: 0.65f,
             listeningMode = runCatching { ListeningMode.valueOf(prefs[Keys.LISTENING_MODE] ?: "HYBRID") }.getOrDefault(ListeningMode.HYBRID),
             ttsSpeed = prefs[Keys.TTS_SPEED] ?: 1.0f,
@@ -121,6 +124,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setLanguage(language: AssistantLanguage) = update { it[Keys.LANGUAGE] = language.name }
     suspend fun setWakePhrase(phrase: String) = update { it[Keys.WAKE_PHRASE] = phrase.ifBlank { "Hey JARVIS" } }
     suspend fun setWakeWordEnabled(enabled: Boolean) = update { it[Keys.WAKE_WORD_ENABLED] = enabled }
+    suspend fun setScreenOffWakeEnabled(enabled: Boolean) = update { it[Keys.SCREEN_OFF_WAKE_ENABLED] = enabled }
     suspend fun setWakeWordSensitivity(sensitivity: Float) = update { it[Keys.WAKE_SENSITIVITY] = sensitivity.coerceIn(0.2f, 0.95f) }
     suspend fun setListeningMode(mode: ListeningMode) = update { it[Keys.LISTENING_MODE] = mode.name }
     suspend fun setTtsSpeed(speed: Float) = update { it[Keys.TTS_SPEED] = speed.coerceIn(0.5f, 2.0f) }

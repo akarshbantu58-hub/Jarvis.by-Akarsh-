@@ -498,6 +498,35 @@ fun VoiceAssistantScreen(viewModel: JarvisViewModel) {
                         modifier = Modifier.testTag("wakeword_service_switch")
                     )
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Screen-Off Wake Word", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Hold a lightweight CPU wake lock so \"${settings.wakePhrase}\" wakes the Liquid Glass Siri sheet even when the screen is off.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.screenOffWakeEnabled,
+                        onCheckedChange = { enabled ->
+                            viewModel.setScreenOffWakeEnabled(context, enabled)
+                        },
+                        modifier = Modifier.testTag("screen_off_wake_switch")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { viewModel.openBatteryOptimizationSettings(context) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Allow Unrestricted Battery (Required for Screen-Off Wake)")
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text("Recognition & Voice Language", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(8.dp))

@@ -382,6 +382,32 @@ fun SettingsHubScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Screen-Off Wake Word", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Keep microphone wake engine ready while display is off.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.screenOffWakeEnabled,
+                        onCheckedChange = { viewModel.setScreenOffWakeEnabled(context, it) }
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { viewModel.openBatteryOptimizationSettings(context) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Allow Unrestricted Battery for Screen-Off Wake")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Text("Language:", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistantLanguage.entries.forEach { lang ->

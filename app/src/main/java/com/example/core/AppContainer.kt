@@ -243,6 +243,7 @@ class AppContainer(context: Context) {
             appendLine("Microphone Permission: ${permissionManager.isMicrophoneGranted()}")
             appendLine("Wake-Word Engine State: ${wakeWordEngine.state.value}")
             appendLine("Wake-Word Foreground Service: ${WakeWordService.serviceRunning.value}")
+            appendLine("Screen-Off Wake Word Enabled: ${settings.screenOffWakeEnabled}")
             appendLine("Accessibility Service: ${permissionManager.isAccessibilityEnabled()}")
             appendLine("Floating Overlay Permission: ${permissionManager.isOverlayGranted()}")
             appendLine("Default Assistant Status: ${permissionManager.isDefaultAssistant()}")

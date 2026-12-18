@@ -10,18 +10,26 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.JarvisApplication
 import com.example.R
+import com.example.SiriInvocationActivity
 import com.example.notifications.JarvisNotificationManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class WakeWordService : Service() {
     companion object {
@@ -65,6 +73,9 @@ class WakeWordService : Service() {
     }
 
     private lateinit var engine: WakeWordEngine
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var screenOffModeActive = false
 
     override fun onCreate() {
         super.onCreate()
@@ -76,6 +87,7 @@ class WakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                releaseWakeLock()
                 engine.stop()
                 _serviceRunning.value = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -83,13 +95,17 @@ class WakeWordService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_PAUSE -> {
+                releaseWakeLock()
                 engine.pause()
                 updateNotification(paused = true)
                 return START_STICKY
             }
             ACTION_RESUME -> {
-                engine.resume()
-                updateNotification(paused = false)
+                serviceScope.launch {
+                    refreshWakeLockFromSettings()
+                    engine.resume()
+                    updateNotification(paused = false)
+                }
                 return START_STICKY
             }
             else -> {
@@ -110,13 +126,60 @@ class WakeWordService : Service() {
                     startForeground(JarvisNotificationManager.NOTIFICATION_ID_WAKEWORD, notification)
                 }
                 _serviceRunning.value = true
-                engine.start {
-                    updateNotification(paused = true)
-                    _wakeEvents.tryEmit(Unit)
+
+                serviceScope.launch {
+                    refreshWakeLockFromSettings()
+                    updateNotification(paused = false)
+                    engine.start {
+                        handleWakeTriggered()
+                    }
                 }
                 return START_STICKY
             }
         }
+    }
+
+    private suspend fun refreshWakeLockFromSettings() {
+        val app = application as JarvisApplication
+        val settings = app.container.settingsRepository.settingsFlow.first()
+        screenOffModeActive = settings.screenOffWakeEnabled
+        if (screenOffModeActive) {
+            acquireCpuWakeLock()
+        } else {
+            releaseWakeLock()
+        }
+    }
+
+    private fun handleWakeTriggered() {
+        updateNotification(paused = true)
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!pm.isInteractive) {
+            // Wake screen into lockscreen-safe Siri Liquid Glass invocation sheet
+            val wakeIntent = Intent(this, SiriInvocationActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { startActivity(wakeIntent) }
+                .onFailure { Log.w(TAG, "Could not launch screen-off invocation UI: ${it.message}") }
+        }
+        _wakeEvents.tryEmit(Unit)
+    }
+
+    private fun acquireCpuWakeLock() {
+        if (cpuWakeLock?.isHeld == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        cpuWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:wakeword_cpu").apply {
+            setReferenceCounted(false)
+            acquire(60 * 60 * 1000L) // Safety 1h timeout, refreshed on resume
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (cpuWakeLock?.isHeld == true) {
+                cpuWakeLock?.release()
+            }
+        }
+        cpuWakeLock = null
     }
 
     private fun updateNotification(paused: Boolean) {
@@ -140,13 +203,16 @@ class WakeWordService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val bodyText = when {
+            paused -> "Paused while capturing or speaking command."
+            screenOffModeActive -> "Screen-Off Wake Word active. Listening locally for \"Hey JARVIS\"."
+            else -> getString(R.string.wakeword_notification_text)
+        }
+
         return NotificationCompat.Builder(this, JarvisNotificationManager.CHANNEL_WAKEWORD)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(getString(R.string.wakeword_notification_title))
-            .setContentText(
-                if (paused) "Paused while capturing or speaking command."
-                else getString(R.string.wakeword_notification_text)
-            )
+            .setContentText(bodyText)
             .setOngoing(true)
             .setContentIntent(JarvisNotificationManager.buildMainActivityPendingIntent(this))
             .addAction(0, if (paused) "Resume" else "Pause", toggleActionIntent)
@@ -155,6 +221,8 @@ class WakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        releaseWakeLock()
+        serviceScope.cancel()
         engine.stop()
         _serviceRunning.value = false
         super.onDestroy()

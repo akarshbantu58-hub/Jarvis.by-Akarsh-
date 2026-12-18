@@ -100,4 +100,34 @@ class JarvisRobolectricTests {
             db.close()
         }
     }
+
+    @Test
+    fun settingsRepository_persistsScreenOffWakeWordSetting() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settingsRepo = com.example.settings.SettingsRepository(context)
+        settingsRepo.setScreenOffWakeEnabled(true)
+        assertTrue(settingsRepo.settingsFlow.first().screenOffWakeEnabled)
+        settingsRepo.setScreenOffWakeEnabled(false)
+        assertFalse(settingsRepo.settingsFlow.first().screenOffWakeEnabled)
+    }
+
+    @Test
+    fun manifest_registersSiriInvocationActivityAndVoiceInteractionService() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+
+        val activityComponent = android.content.ComponentName(context, SiriInvocationActivity::class.java)
+        val activityInfo = pm.getActivityInfo(activityComponent, 0)
+        assertEquals(SiriInvocationActivity::class.java.name, activityInfo.name)
+
+        val serviceComponent = android.content.ComponentName(
+            context,
+            com.example.voice.JarvisVoiceInteractionService::class.java
+        )
+        val serviceInfo = pm.getServiceInfo(serviceComponent, 0)
+        assertEquals(
+            android.Manifest.permission.BIND_VOICE_INTERACTION,
+            serviceInfo.permission
+        )
+    }
 }

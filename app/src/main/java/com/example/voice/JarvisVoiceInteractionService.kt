@@ -69,16 +69,16 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.parseColor("#F5071126"),
-                    Color.parseColor("#FA020612")
+                    Color.parseColor("#E60B152A"),
+                    Color.parseColor("#F5050B18")
                 )
             ).apply {
                 cornerRadii = floatArrayOf(
-                    28f * density, 28f * density,
-                    28f * density, 28f * density,
+                    30f * density, 30f * density,
+                    30f * density, 30f * density,
                     0f, 0f, 0f, 0f
                 )
-                setStroke((2 * density).toInt(), accentColor)
+                setStroke((1.5 * density).toInt(), Color.argb(125, 255, 255, 255))
             }
         }
 

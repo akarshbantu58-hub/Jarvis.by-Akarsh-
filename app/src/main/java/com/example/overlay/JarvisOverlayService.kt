@@ -271,12 +271,12 @@ class JarvisOverlayService : Service() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.parseColor("#F5060D1F"),
-                    Color.parseColor("#F7020612")
+                    Color.parseColor("#E60B152A"),
+                    Color.parseColor("#F0040915")
                 )
             ).apply {
-                cornerRadius = 26f * density
-                setStroke((2 * density).toInt(), accentColorInt)
+                cornerRadius = 30f * density
+                setStroke((1.5f * density).toInt(), Color.argb(125, 255, 255, 255))
             }
         }
 
