@@ -1,0 +1,88 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.automation.ActionRegistry
+import com.example.automation.ParsedCommandIntent
+import com.example.automation.TaskParser
+import com.example.core.InstalledAppsProvider
+import com.example.database.JarvisDatabase
+import com.example.database.MemoryCategory
+import com.example.memory.MemoryRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class JarvisRobolectricTests {
+
+    @Test
+    fun appName_matchesJarvisAi() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("JARVIS AI", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun taskParser_splitsCompoundWhatsAppAndInstagramCommands() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val parser = TaskParser(ActionRegistry(), InstalledAppsProvider(context))
+
+        val parsed = parser.parse(
+            "Hey JARVIS, open WhatsApp, prepare a message for Tarun saying I will come tomorrow, then open Instagram and search for @example"
+        )
+        assertTrue(parsed is ParsedCommandIntent.MultiTask)
+        val tasks = (parsed as ParsedCommandIntent.MultiTask).tasks
+        assertEquals(2, tasks.size)
+        assertEquals("WhatsApp", tasks[0].targetApp)
+        assertTrue(tasks[0].requiresConfirmation)
+        assertEquals("Instagram", tasks[1].targetApp)
+    }
+
+    @Test
+    fun taskParser_detectsScreenUnderstandingQueries() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val parser = TaskParser(ActionRegistry(), InstalledAppsProvider(context))
+
+        val parsed = parser.parse("JARVIS, read my screen")
+        assertTrue(parsed is ParsedCommandIntent.ScreenQuery)
+    }
+
+    @Test
+    fun memoryRepository_blocksSensitiveDataAndPersistsSafeMemory() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, JarvisDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = MemoryRepository(db.memoryDao(), db.taskHistoryDao(), db.chatMessageDao())
+            val blocked = repo.saveMemory(
+                category = MemoryCategory.INSTRUCTION,
+                key = "Bank Password",
+                value = "secret123",
+                memoryEnabled = true
+            )
+            assertTrue(blocked.isFailure)
+
+            val saved = repo.saveMemory(
+                category = MemoryCategory.PROJECT_CONTEXT,
+                key = "Workspace",
+                value = "Optimize for Galaxy Tab A9",
+                memoryEnabled = true
+            )
+            assertTrue(saved.isSuccess)
+            val all = repo.memories.first()
+            assertEquals(1, all.size)
+            assertFalse(all.first().value.isBlank())
+        } finally {
+            db.close()
+        }
+    }
+}

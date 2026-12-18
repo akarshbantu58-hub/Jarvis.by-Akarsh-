@@ -1,0 +1,351 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.JarvisApplication
+import com.example.accessibility.ScreenSnapshot
+import com.example.ai.SmartAiToolType
+import com.example.automation.AutonomousTask
+import com.example.automation.ConfirmationRequest
+import com.example.core.DeviceTelemetry
+import com.example.core.JarvisCoreState
+import com.example.core.LaunchableApp
+import com.example.core.PermissionStatusItem
+import com.example.database.ChatMessageEntity
+import com.example.database.MemoryCategory
+import com.example.database.MemoryEntity
+import com.example.database.NoteEntity
+import com.example.database.ReminderEntity
+import com.example.database.TaskHistoryEntity
+import com.example.overlay.JarvisOverlayService
+import com.example.settings.AccentPreset
+import com.example.settings.AnimationIntensity
+import com.example.settings.AssistantLanguage
+import com.example.settings.JarvisSettings
+import com.example.settings.ListeningMode
+import com.example.settings.ThemeMode
+import com.example.tools.CalculatorEngine
+import com.example.tools.DocumentPreview
+import com.example.tools.TimerState
+import com.example.tools.WeatherReport
+import com.example.wakeword.WakeWordService
+import com.example.wakeword.WakeWordState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class JarvisViewModel(application: Application) : AndroidViewModel(application) {
+    private val container = (application as JarvisApplication).container
+
+    val settings: StateFlow<JarvisSettings> = container.settingsRepository.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, JarvisSettings())
+
+    val coreState: StateFlow<JarvisCoreState> = container.coreState
+    val isSpeaking: StateFlow<Boolean> = container.ttsEngine.isSpeaking
+    val availableVoices: StateFlow<List<String>> = container.ttsEngine.availableVoices
+    val isVoiceListening: StateFlow<Boolean> = container.voiceCommandEngine.isListening
+    val partialTranscript: StateFlow<String> = container.voiceCommandEngine.partialText
+    val voiceRmsLevel: StateFlow<Float> = container.voiceCommandEngine.rmsLevel
+    val voiceError: StateFlow<String?> = container.voiceCommandEngine.lastError
+
+    val wakeWordState: StateFlow<WakeWordState> = container.wakeWordEngine.state
+    val wakeWordAudioLevel: StateFlow<Float> = container.wakeWordEngine.audioLevel
+    val wakeServiceRunning: StateFlow<Boolean> = WakeWordService.serviceRunning
+    val overlayActive: StateFlow<Boolean> = JarvisOverlayService.isOverlayActive
+
+    val activeTask: StateFlow<AutonomousTask?> = container.multiTaskEngine.activeTask
+    val queuedTasks: StateFlow<List<AutonomousTask>> = container.multiTaskEngine.queuedTasks
+    val pendingConfirmation: StateFlow<ConfirmationRequest?> = container.confirmationManager.pendingRequest
+
+    val chatMessages: StateFlow<List<ChatMessageEntity>> = container.memoryRepository.chatMessages
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val memories: StateFlow<List<MemoryEntity>> = container.memoryRepository.memories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val taskHistory: StateFlow<List<TaskHistoryEntity>> = container.memoryRepository.taskHistory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val notes: StateFlow<List<NoteEntity>> = container.notesRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val reminders: StateFlow<List<ReminderEntity>> = container.remindersRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val timerState: StateFlow<TimerState> = container.timerController.state
+
+    private val _permissionStatuses = MutableStateFlow<List<PermissionStatusItem>>(emptyList())
+    val permissionStatuses: StateFlow<List<PermissionStatusItem>> = _permissionStatuses.asStateFlow()
+
+    private val _deviceTelemetry = MutableStateFlow(container.deviceInfoProvider.snapshot())
+    val deviceTelemetry: StateFlow<DeviceTelemetry> = _deviceTelemetry.asStateFlow()
+
+    private val _installedApps = MutableStateFlow<List<LaunchableApp>>(emptyList())
+    val installedApps: StateFlow<List<LaunchableApp>> = _installedApps.asStateFlow()
+
+    private val _screenSnapshot = MutableStateFlow<ScreenSnapshot?>(null)
+    val screenSnapshot: StateFlow<ScreenSnapshot?> = _screenSnapshot.asStateFlow()
+
+    private val _weatherReport = MutableStateFlow<WeatherReport?>(null)
+    val weatherReport: StateFlow<WeatherReport?> = _weatherReport.asStateFlow()
+
+    private val _weatherError = MutableStateFlow<String?>(null)
+    val weatherError: StateFlow<String?> = _weatherError.asStateFlow()
+
+    private val _weatherLoading = MutableStateFlow(false)
+    val weatherLoading: StateFlow<Boolean> = _weatherLoading.asStateFlow()
+
+    private val _smartToolOutput = MutableStateFlow("")
+    val smartToolOutput: StateFlow<String> = _smartToolOutput.asStateFlow()
+
+    private val _documentPreview = MutableStateFlow<DocumentPreview?>(null)
+    val documentPreview: StateFlow<DocumentPreview?> = _documentPreview.asStateFlow()
+
+    private val _selectedPhotoUri = MutableStateFlow<Uri?>(null)
+    val selectedPhotoUri: StateFlow<Uri?> = _selectedPhotoUri.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    init {
+        refreshPermissionsAndTelemetry()
+        loadInstalledApps()
+
+        viewModelScope.launch {
+            WakeWordService.wakeEvents.collectLatest {
+                startVoiceCommandCapture()
+            }
+        }
+    }
+
+    fun refreshPermissionsAndTelemetry() {
+        _permissionStatuses.value = container.permissionManager.getAllStatuses()
+        _deviceTelemetry.value = container.deviceInfoProvider.snapshot()
+        _screenSnapshot.value = container.accessibilityController.inspectScreen()
+    }
+
+    fun loadInstalledApps() {
+        viewModelScope.launch {
+            _installedApps.value = container.installedAppsProvider.getLaunchableApps()
+        }
+    }
+
+    fun sendCommand(text: String, speakReply: Boolean = true) {
+        viewModelScope.launch {
+            container.handleUserCommand(text, speakReply = speakReply)
+        }
+    }
+
+    fun startVoiceCommandCapture() {
+        if (!container.permissionManager.isMicrophoneGranted()) {
+            container.recordError("Microphone permission is required for voice commands.")
+            _statusBanner.value = "Grant Microphone permission in Permissions to speak."
+            return
+        }
+        container.setCoreState(JarvisCoreState.LISTENING)
+        container.voiceCommandEngine.startListening(
+            languageTag = settings.value.language.code,
+            onResult = { spoken ->
+                sendCommand(spoken, speakReply = true)
+            },
+            onError = { err ->
+                container.recordError(err)
+                if (settings.value.wakeWordEnabled) {
+                    WakeWordService.resumeListening(getApplication())
+                }
+            }
+        )
+    }
+
+    fun stopVoiceListening() {
+        container.voiceCommandEngine.stopListening()
+        container.setCoreState(JarvisCoreState.IDLE)
+    }
+
+    fun stopSpeaking() {
+        container.ttsEngine.stop()
+        container.setCoreState(JarvisCoreState.IDLE)
+    }
+
+    fun toggleWakeWordService(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            container.wakeWordEngine.configure(
+                phrase = settings.value.wakePhrase,
+                sensitivityValue = settings.value.wakeWordSensitivity
+            )
+            if (enabled) {
+                if (!container.permissionManager.isMicrophoneGranted()) {
+                    _statusBanner.value = "Microphone permission must be granted before starting Wake-Word service."
+                    container.settingsRepository.setWakeWordEnabled(false)
+                    return@launch
+                }
+                container.settingsRepository.setWakeWordEnabled(true)
+                WakeWordService.startService(context)
+            } else {
+                container.settingsRepository.setWakeWordEnabled(false)
+                WakeWordService.stopService(context)
+            }
+        }
+    }
+
+    fun toggleOverlay(context: Context, show: Boolean) {
+        if (show) {
+            if (!container.permissionManager.isOverlayGranted()) {
+                _statusBanner.value = "Display Over Other Apps permission is required."
+                context.startActivity(container.permissionManager.createOverlaySettingsIntent())
+                return
+            }
+            JarvisOverlayService.startOverlay(context)
+        } else {
+            JarvisOverlayService.stopOverlay(context)
+        }
+    }
+
+    // Autonomous task controls
+    fun pauseTasks() = container.multiTaskEngine.pause()
+    fun resumeTasks() = container.multiTaskEngine.resume()
+    fun cancelTasks() = container.multiTaskEngine.cancelAll()
+    fun submitConfirmation(approved: Boolean, selectedCandidate: String? = null) {
+        container.confirmationManager.submitDecision(approved, selectedCandidate)
+    }
+
+    fun inspectCurrentScreen() {
+        _screenSnapshot.value = container.accessibilityController.inspectScreen()
+        viewModelScope.launch {
+            val res = container.screenUnderstandingEngine.inspectAndAnalyze("Read and summarize my current screen.")
+            _smartToolOutput.value = res.text
+        }
+    }
+
+    // App launch & Registry
+    fun allAppIntegrations() = container.actionRegistry.allIntegrations()
+    fun launchPackage(packageName: String): Boolean = container.installedAppsProvider.launchApp(packageName)
+
+    // Permission setting intents
+    fun openOverlaySettings(context: Context) = context.startActivity(container.permissionManager.createOverlaySettingsIntent())
+    fun openAccessibilitySettings(context: Context) = context.startActivity(container.permissionManager.createAccessibilitySettingsIntent())
+    fun openDefaultAssistantSettings(context: Context) = context.startActivity(container.permissionManager.createDefaultAssistantSettingsIntent())
+    fun openAppDetailsSettings(context: Context) = context.startActivity(container.permissionManager.createAppDetailsSettingsIntent())
+
+    // Tools
+    fun evaluateMath(expr: String): Result<String> =
+        CalculatorEngine.evaluate(expr).map { CalculatorEngine.formatResult(it) }
+
+    fun saveNote(id: Long = 0, title: String, content: String, tag: String = "General") {
+        viewModelScope.launch { container.notesRepository.saveNote(id, title, content, tag) }
+    }
+
+    fun deleteNote(id: Long) {
+        viewModelScope.launch { container.notesRepository.deleteNote(id) }
+    }
+
+    fun addReminder(title: String, delayMinutes: Int) {
+        viewModelScope.launch { container.remindersRepository.addReminder(getApplication(), title, delayMinutes) }
+    }
+
+    fun toggleReminder(id: Long, completed: Boolean) {
+        viewModelScope.launch { container.remindersRepository.toggleCompleted(id, completed) }
+    }
+
+    fun deleteReminder(id: Long) {
+        viewModelScope.launch { container.remindersRepository.deleteReminder(id) }
+    }
+
+    fun startTimer(seconds: Int, label: String) = container.timerController.start(seconds, label)
+    fun pauseTimer() = container.timerController.pause()
+    fun resumeTimer() = container.timerController.resume()
+    fun cancelTimer() = container.timerController.cancel()
+
+    fun fetchWeather(city: String) {
+        viewModelScope.launch {
+            _weatherLoading.value = true
+            _weatherError.value = null
+            container.settingsRepository.setManualWeatherCity(city)
+            container.weatherService.fetchWeatherForCity(city)
+                .onSuccess { _weatherReport.value = it }
+                .onFailure { _weatherError.value = it.localizedMessage ?: "Failed to load weather." }
+            _weatherLoading.value = false
+        }
+    }
+
+    fun runSmartAiTool(type: SmartAiToolType, input: String, targetLang: String? = null) {
+        viewModelScope.launch {
+            val res = container.aiRepository.runSmartTool(type, input, targetLang)
+            _smartToolOutput.value = res.text
+        }
+    }
+
+    fun loadDocument(uri: Uri) {
+        container.fileAssistantTool.readTextDocument(uri)
+            .onSuccess { _documentPreview.value = it }
+            .onFailure { _statusBanner.value = "Failed to read file: ${it.localizedMessage}" }
+    }
+
+    fun setSelectedPhoto(uri: Uri?) {
+        _selectedPhotoUri.value = uri
+    }
+
+    // Memory Manager
+    fun saveMemory(category: MemoryCategory, key: String, value: String) {
+        viewModelScope.launch {
+            container.memoryRepository.saveMemory(category, key, value, settings.value.memoryEnabled)
+                .onFailure { _statusBanner.value = it.message }
+        }
+    }
+
+    fun updateMemory(memory: MemoryEntity) {
+        viewModelScope.launch {
+            container.memoryRepository.updateMemory(memory)
+                .onFailure { _statusBanner.value = it.message }
+        }
+    }
+
+    fun deleteMemory(id: Long) {
+        viewModelScope.launch { container.memoryRepository.deleteMemory(id) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            container.memoryRepository.clearTaskHistory()
+            container.memoryRepository.clearChatHistory()
+            _statusBanner.value = "Task and chat history cleared."
+        }
+    }
+
+    fun clearAllPersonalData() {
+        viewModelScope.launch {
+            container.memoryRepository.clearAllPersonalData()
+            _statusBanner.value = "All personal memories and history wiped."
+        }
+    }
+
+    // Settings updates
+    fun completeOnboarding() = viewModelScope.launch { container.settingsRepository.setOnboardingCompleted(true) }
+    fun setPreferredName(name: String) = viewModelScope.launch { container.settingsRepository.setPreferredName(name) }
+    fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { container.settingsRepository.setThemeMode(mode) }
+    fun setAccentPreset(preset: AccentPreset) = viewModelScope.launch { container.settingsRepository.setAccentPreset(preset) }
+    fun setCustomAccent(argb: Long) = viewModelScope.launch { container.settingsRepository.setCustomAccent(argb) }
+    fun setAnimationIntensity(intensity: AnimationIntensity) = viewModelScope.launch { container.settingsRepository.setAnimationIntensity(intensity) }
+    fun setGeminiModel(model: String) = viewModelScope.launch { container.settingsRepository.setGeminiModel(model) }
+    fun setLanguage(lang: AssistantLanguage) = viewModelScope.launch { container.settingsRepository.setLanguage(lang) }
+    fun setWakePhrase(phrase: String) = viewModelScope.launch { container.settingsRepository.setWakePhrase(phrase) }
+    fun setWakeSensitivity(value: Float) = viewModelScope.launch { container.settingsRepository.setWakeWordSensitivity(value) }
+    fun setListeningMode(mode: ListeningMode) = viewModelScope.launch { container.settingsRepository.setListeningMode(mode) }
+    fun setTtsSpeed(speed: Float) = viewModelScope.launch { container.settingsRepository.setTtsSpeed(speed) }
+    fun setTtsVolume(volume: Float) = viewModelScope.launch { container.settingsRepository.setTtsVolume(volume) }
+    fun setTtsVoice(voice: String) = viewModelScope.launch { container.settingsRepository.setTtsVoice(voice) }
+    fun setOverlaySize(sizeDp: Int) = viewModelScope.launch { container.settingsRepository.setOverlaySize(sizeDp) }
+    fun setOverlayOpacity(opacity: Float) = viewModelScope.launch { container.settingsRepository.setOverlayOpacity(opacity) }
+    fun setMemoryEnabled(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setMemoryEnabled(enabled) }
+    fun setRequireConfirmation(req: Boolean) = viewModelScope.launch { container.settingsRepository.setRequireConfirmation(req) }
+    fun clearStatusBanner() { _statusBanner.value = null }
+
+    fun buildDiagnosticReport(): String = container.buildDiagnosticReport(settings.value)
+}

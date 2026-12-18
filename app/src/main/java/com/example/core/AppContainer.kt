@@ -1,0 +1,253 @@
+package com.example.core
+
+import android.app.Application
+import android.content.Context
+import android.util.Log
+import com.example.accessibility.AccessibilityController
+import com.example.accessibility.AppNavigator
+import com.example.ai.AiRepository
+import com.example.ai.ChatTurn
+import com.example.ai.PlaceholderAiRepository
+import com.example.automation.ActionRegistry
+import com.example.automation.ConfirmationManager
+import com.example.automation.MultiTaskEngine
+import com.example.automation.ParsedCommandIntent
+import com.example.automation.ScreenUnderstandingEngine
+import com.example.automation.TaskExecutor
+import com.example.automation.TaskParser
+import com.example.automation.TaskPlanner
+import com.example.automation.TaskQueue
+import com.example.automation.TaskRecoveryManager
+import com.example.automation.TaskVerifier
+import com.example.database.JarvisDatabase
+import com.example.memory.MemoryRepository
+import com.example.notifications.JarvisNotificationManager
+import com.example.settings.SettingsRepository
+import com.example.tools.FileAssistantTool
+import com.example.tools.NotesRepository
+import com.example.tools.RemindersRepository
+import com.example.tools.TimerController
+import com.example.tools.WeatherService
+import com.example.voice.TextToSpeechEngine
+import com.example.voice.VoiceCommandEngine
+import com.example.wakeword.WakeWordEngine
+import com.example.wakeword.WakeWordService
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+
+enum class JarvisCoreState {
+    IDLE,
+    LISTENING,
+    THINKING,
+    SPEAKING,
+    EXECUTING,
+    ERROR
+}
+
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+
+    val settingsRepository by lazy { SettingsRepository(appContext) }
+    val database by lazy { JarvisDatabase.getInstance(appContext) }
+    val memoryRepository by lazy {
+        MemoryRepository(
+            database.memoryDao(),
+            database.taskHistoryDao(),
+            database.chatMessageDao()
+        )
+    }
+
+    val permissionManager by lazy { PermissionManager(appContext) }
+    val deviceInfoProvider by lazy { DeviceInfoProvider(appContext) }
+    val installedAppsProvider by lazy { InstalledAppsProvider(appContext) }
+
+    val aiRepository: AiRepository by lazy { PlaceholderAiRepository() }
+
+    val accessibilityController by lazy { AccessibilityController() }
+    val appNavigator by lazy { AppNavigator(appContext, installedAppsProvider, accessibilityController) }
+    val actionRegistry by lazy { ActionRegistry() }
+    val confirmationManager by lazy { ConfirmationManager() }
+    val taskParser by lazy { TaskParser(actionRegistry, installedAppsProvider) }
+    val taskPlanner by lazy { TaskPlanner(taskParser) }
+    val taskQueue by lazy { TaskQueue() }
+    val taskVerifier by lazy { TaskVerifier(accessibilityController) }
+    val taskRecoveryManager by lazy { TaskRecoveryManager(accessibilityController) }
+    val taskExecutor by lazy {
+        TaskExecutor(
+            appNavigator = appNavigator,
+            accessibilityController = accessibilityController,
+            confirmationManager = confirmationManager,
+            verifier = taskVerifier,
+            recoveryManager = taskRecoveryManager
+        )
+    }
+    val multiTaskEngine by lazy {
+        MultiTaskEngine(
+            taskQueue = taskQueue,
+            taskExecutor = taskExecutor,
+            confirmationManager = confirmationManager,
+            memoryRepository = memoryRepository
+        )
+    }
+    val screenUnderstandingEngine by lazy {
+        ScreenUnderstandingEngine(accessibilityController, aiRepository)
+    }
+
+    val wakeWordEngine by lazy { WakeWordEngine(appContext) }
+    val voiceCommandEngine by lazy { VoiceCommandEngine(appContext) }
+    val ttsEngine by lazy { TextToSpeechEngine(appContext) }
+
+    val notesRepository by lazy { NotesRepository(database.noteDao()) }
+    val remindersRepository by lazy { RemindersRepository(database.reminderDao()) }
+    val timerController by lazy { TimerController(appContext) }
+    val weatherService by lazy { WeatherService() }
+    val fileAssistantTool by lazy { FileAssistantTool(appContext) }
+
+    private val _coreState = MutableStateFlow(JarvisCoreState.IDLE)
+    val coreState: StateFlow<JarvisCoreState> = _coreState.asStateFlow()
+
+    private val _lastErrorLog = MutableStateFlow<String?>(null)
+    val lastErrorLog: StateFlow<String?> = _lastErrorLog.asStateFlow()
+
+    fun setCoreState(state: JarvisCoreState) {
+        _coreState.value = state
+    }
+
+    fun recordError(message: String) {
+        Log.e("JarvisCore", message)
+        _lastErrorLog.value = message
+        _coreState.value = JarvisCoreState.ERROR
+    }
+
+    suspend fun handleUserCommand(rawCommand: String, speakReply: Boolean = true): String {
+        val trimmed = rawCommand.trim()
+        if (trimmed.isEmpty()) return "Please say or type a command."
+        val settings = settingsRepository.settingsFlow.first()
+        aiRepository.updateSelectedModel(settings.selectedGeminiModel)
+        memoryRepository.addChatMessage("USER", trimmed)
+        _coreState.value = JarvisCoreState.THINKING
+
+        return when (val intent = taskPlanner.plan(trimmed)) {
+            is ParsedCommandIntent.MultiTask -> {
+                _coreState.value = JarvisCoreState.EXECUTING
+                val planSummary = "Planned ${intent.tasks.size} autonomous task(s): " +
+                    intent.tasks.joinToString(" -> ") { it.targetApp }
+                memoryRepository.addChatMessage("JARVIS", planSummary)
+
+                multiTaskEngine.enqueueAndRun(
+                    tasks = intent.tasks,
+                    onSpeakPrompt = { prompt ->
+                        if (speakReply) {
+                            _coreState.value = JarvisCoreState.SPEAKING
+                            ttsEngine.speak(
+                                text = prompt,
+                                languageCode = settings.language.code,
+                                speed = settings.ttsSpeed,
+                                volume = settings.ttsVolume,
+                                voiceName = settings.ttsVoiceName
+                            )
+                        }
+                    },
+                    onAllFinished = { finalSummary ->
+                        _coreState.value = if (finalSummary.contains("failure", ignoreCase = true)) {
+                            _lastErrorLog.value = finalSummary
+                            JarvisCoreState.ERROR
+                        } else {
+                            JarvisCoreState.IDLE
+                        }
+                        if (speakReply) {
+                            ttsEngine.speak(
+                                text = finalSummary,
+                                languageCode = settings.language.code,
+                                speed = settings.ttsSpeed,
+                                volume = settings.ttsVolume,
+                                voiceName = settings.ttsVoiceName,
+                                onDone = {
+                                    if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
+                                        WakeWordService.resumeListening(appContext)
+                                    }
+                                }
+                            )
+                        } else if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
+                            WakeWordService.resumeListening(appContext)
+                        }
+                    }
+                )
+                planSummary
+            }
+            is ParsedCommandIntent.ScreenQuery -> {
+                val aiResult = screenUnderstandingEngine.inspectAndAnalyze(intent.question)
+                memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse)
+                speakAndResume(aiResult.text, speakReply, settings)
+                aiResult.text
+            }
+            is ParsedCommandIntent.Conversation -> {
+                val memContext = memoryRepository.buildContextPrompt(settings.memoryEnabled)
+                val activeSummary = multiTaskEngine.activeTask.value?.let {
+                    "${it.instruction} [${it.status.name}]"
+                }
+                val aiResult = aiRepository.generateChatReply(
+                    prompt = intent.prompt.ifEmpty { trimmed },
+                    history = emptyList<ChatTurn>(),
+                    memoryContext = memContext,
+                    languageCode = settings.language.code,
+                    activeTaskSummary = activeSummary
+                )
+                memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse)
+                speakAndResume(aiResult.text, speakReply, settings)
+                aiResult.text
+            }
+        }
+    }
+
+    private fun speakAndResume(
+        text: String,
+        speakReply: Boolean,
+        settings: com.example.settings.JarvisSettings
+    ) {
+        if (speakReply) {
+            _coreState.value = JarvisCoreState.SPEAKING
+            ttsEngine.speak(
+                text = text,
+                languageCode = settings.language.code,
+                speed = settings.ttsSpeed,
+                volume = settings.ttsVolume,
+                voiceName = settings.ttsVoiceName,
+                onDone = {
+                    _coreState.value = JarvisCoreState.IDLE
+                    if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
+                        WakeWordService.resumeListening(appContext)
+                    }
+                }
+            )
+        } else {
+            _coreState.value = JarvisCoreState.IDLE
+            if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
+                WakeWordService.resumeListening(appContext)
+            }
+        }
+    }
+
+    fun buildDiagnosticReport(settings: com.example.settings.JarvisSettings): String {
+        val telemetry = deviceInfoProvider.snapshot()
+        val activeTask = multiTaskEngine.activeTask.value
+        return buildString {
+            appendLine("=== JARVIS AI DIAGNOSTIC REPORT ===")
+            appendLine("Device: ${telemetry.manufacturer} ${telemetry.model} (Android ${telemetry.androidVersion}, SDK ${telemetry.sdkInt}, ABI ${telemetry.abi})")
+            appendLine("RAM: ${telemetry.availableRamMb} MB free / ${telemetry.totalRamMb} MB total")
+            appendLine("Storage: ${String.format("%.2f", telemetry.freeStorageGb)} GB free / ${String.format("%.2f", telemetry.totalStorageGb)} GB total")
+            appendLine("Network: ${telemetry.networkStatus}")
+            appendLine("AI Engine: ${aiRepository.connectionStatusLabel} (Model: ${settings.selectedGeminiModel})")
+            appendLine("Microphone Permission: ${permissionManager.isMicrophoneGranted()}")
+            appendLine("Wake-Word Engine State: ${wakeWordEngine.state.value}")
+            appendLine("Wake-Word Foreground Service: ${WakeWordService.serviceRunning.value}")
+            appendLine("Accessibility Service: ${permissionManager.isAccessibilityEnabled()}")
+            appendLine("Floating Overlay Permission: ${permissionManager.isOverlayGranted()}")
+            appendLine("Default Assistant Status: ${permissionManager.isDefaultAssistant()}")
+            appendLine("Active Task: ${activeTask?.let { "${it.taskId} - ${it.instruction} (${it.status})" } ?: "None"}")
+            appendLine("Last Error: ${_lastErrorLog.value ?: voiceCommandEngine.lastError.value ?: wakeWordEngine.lastError.value ?: "None"}")
+        }
+    }
+}

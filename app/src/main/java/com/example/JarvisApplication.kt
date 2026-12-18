@@ -1,0 +1,14 @@
+package com.example
+
+import android.app.Application
+import com.example.core.AppContainer
+import com.example.notifications.JarvisNotificationManager
+
+class JarvisApplication : Application() {
+    val container: AppContainer by lazy { AppContainer(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        JarvisNotificationManager.ensureChannels(this)
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "JARVIS AI",
+  "description": "Autonomous hands-free Android voice and accessibility assistant powered by Gemini AI with floating orb overlay, multi-step task automation, and smart tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
