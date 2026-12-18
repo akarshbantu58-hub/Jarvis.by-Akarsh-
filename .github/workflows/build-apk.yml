@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     name: Test and build Android APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     steps:
@@ -35,16 +35,19 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 37
+      # Use the Android SDK already installed on the GitHub runner.
+      # Avoid setup-android's legacy "tools" package, which no longer exists.
+      - name: Configure Android SDK
         run: |
-          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
-          yes | sdkmanager --licenses
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      # The project defines a local debugConfig signing key. Generate the
-      # standard Android debug key in CI when it is not present in the repo.
+      - name: Accept Android SDK licenses and install SDK 37
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+
       - name: Prepare debug signing key
         run: |
           if [ ! -f debug.keystore ]; then
