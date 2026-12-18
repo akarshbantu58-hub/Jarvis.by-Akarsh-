@@ -208,6 +208,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun launchSiriOverlayPanel(context: Context) {
+        if (!container.permissionManager.isOverlayGranted()) {
+            _statusBanner.value = "Grant Display Over Other Apps to launch the Siri-style overlay."
+            context.startActivity(container.permissionManager.createOverlaySettingsIntent())
+            return
+        }
+        JarvisOverlayService.startOverlay(context, openPanelImmediately = true)
+    }
+
     // Autonomous task controls
     fun pauseTasks() = container.multiTaskEngine.pause()
     fun resumeTasks() = container.multiTaskEngine.resume()
@@ -231,6 +240,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     // Permission setting intents
     fun openOverlaySettings(context: Context) = context.startActivity(container.permissionManager.createOverlaySettingsIntent())
     fun openAccessibilitySettings(context: Context) = context.startActivity(container.permissionManager.createAccessibilitySettingsIntent())
+    fun getDefaultAssistantRoleIntent() = container.permissionManager.createDefaultAssistantRoleIntent()
     fun openDefaultAssistantSettings(context: Context) = context.startActivity(container.permissionManager.createDefaultAssistantSettingsIntent())
     fun openAppDetailsSettings(context: Context) = context.startActivity(container.permissionManager.createAppDetailsSettingsIntent())
 

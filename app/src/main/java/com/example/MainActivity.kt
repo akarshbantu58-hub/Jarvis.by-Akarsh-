@@ -1,10 +1,12 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.JarvisViewModel
@@ -26,6 +28,24 @@ class MainActivity : ComponentActivity() {
             ) {
                 JarvisRootApp(viewModel = viewModel)
             }
+        }
+        handleAssistantLaunchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAssistantLaunchIntent(intent)
+    }
+
+    private fun handleAssistantLaunchIntent(launchIntent: Intent?) {
+        val action = launchIntent?.action ?: return
+        if (action == Intent.ACTION_ASSIST ||
+            action == Intent.ACTION_VOICE_COMMAND ||
+            action == Intent.ACTION_SEARCH_LONG_PRESS
+        ) {
+            val vm = ViewModelProvider(this)[JarvisViewModel::class.java]
+            vm.startVoiceCommandCapture()
         }
     }
 }

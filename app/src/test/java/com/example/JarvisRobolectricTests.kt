@@ -56,6 +56,21 @@ class JarvisRobolectricTests {
     }
 
     @Test
+    fun taskParser_parsesVirtualTapAndInAppSearchCommands() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val parser = TaskParser(ActionRegistry(), InstalledAppsProvider(context))
+
+        val tapParsed = parser.parse("Hey JARVIS, tap Search, then search for Android 16 in this app")
+        assertTrue(tapParsed is ParsedCommandIntent.MultiTask)
+        val tasks = (tapParsed as ParsedCommandIntent.MultiTask).tasks
+        assertEquals(2, tasks.size)
+        assertEquals(com.example.automation.ActionType.VIRTUAL_TAP, tasks[0].steps.first().actionType)
+        assertEquals("Search", tasks[0].steps.first().targetQuery)
+        assertEquals(com.example.automation.ActionType.IN_APP_SEARCH, tasks[1].steps.first().actionType)
+        assertEquals("Android 16", tasks[1].steps.first().targetQuery)
+    }
+
+    @Test
     fun memoryRepository_blocksSensitiveDataAndPersistsSafeMemory() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, JarvisDatabase::class.java)

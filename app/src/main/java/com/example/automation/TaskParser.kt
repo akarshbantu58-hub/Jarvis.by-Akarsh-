@@ -40,15 +40,122 @@ class TaskParser(
     }
 
     private fun parseSingleSegment(segment: String): AutonomousTask? {
-        val lower = segment.lowercase()
+        val lower = segment.lowercase().trim()
         return when {
+            lower.startsWith("tap ") || lower.startsWith("click ") || lower.startsWith("press ") ->
+                buildVirtualTapTask(segment)
+            lower.contains("scroll down") || lower == "scroll" ->
+                buildSimpleGestureTask(segment, "Scroll Down", ActionType.ACCESSIBILITY_SCROLL)
+            lower.contains("scroll up") ->
+                buildSimpleGestureTask(segment, "Scroll Up", ActionType.ACCESSIBILITY_SCROLL_UP)
+            lower == "go back" || lower == "back" ->
+                buildSimpleGestureTask(segment, "Navigate Back", ActionType.GLOBAL_BACK)
+            lower == "go home" || lower == "home screen" ->
+                buildSimpleGestureTask(segment, "Return Home", ActionType.GLOBAL_HOME)
             lower.contains("whatsapp") -> buildWhatsAppTask(segment)
             lower.contains("instagram") || lower.contains("insta") || lower.contains("reel") || lower.contains("@") -> buildInstagramTask(segment)
             lower.contains("youtube") -> buildYouTubeTask(segment)
-            lower.contains("browser") || lower.contains("chrome") || lower.startsWith("search for ") || lower.startsWith("google ") -> buildBrowserTask(segment)
+            lower.contains("in this app") || lower.contains("on screen") || lower.startsWith("find ") ->
+                buildInAppSearchTask(segment)
+            lower.contains("browser") || lower.contains("chrome") || lower.startsWith("search for ") || lower.startsWith("search ") || lower.startsWith("google ") ->
+                buildBrowserTask(segment)
+            lower.startsWith("open ") && lower.contains(" and search ") ->
+                buildOpenAndSearchAppTask(segment)
             lower.startsWith("open ") -> buildOpenAppTask(segment)
             else -> null
         }
+    }
+
+    private fun buildVirtualTapTask(segment: String): AutonomousTask {
+        val target = segment
+            .replace(Regex("^(tap|click|press)\\s+(on\\s+)?", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .ifEmpty { "Button" }
+        return AutonomousTask(
+            instruction = segment,
+            targetApp = "Active Screen",
+            targetPackage = null,
+            steps = listOf(
+                ExecutionStep(
+                    title = "Virtual tap '$target'",
+                    actionType = ActionType.VIRTUAL_TAP,
+                    targetQuery = target
+                )
+            ),
+            status = TaskState.PLANNING,
+            requiredPermissions = listOf("Accessibility Service")
+        )
+    }
+
+    private fun buildSimpleGestureTask(segment: String, title: String, actionType: ActionType): AutonomousTask {
+        return AutonomousTask(
+            instruction = segment,
+            targetApp = "System Navigation",
+            targetPackage = null,
+            steps = listOf(
+                ExecutionStep(
+                    title = title,
+                    actionType = actionType
+                )
+            ),
+            status = TaskState.PLANNING,
+            requiredPermissions = listOf("Accessibility Service")
+        )
+    }
+
+    private fun buildInAppSearchTask(segment: String): AutonomousTask {
+        val query = extractAfterKeywords(segment, listOf("search for ", "search ", "find "))
+            .replace(Regex("\\s+(in this app|on screen)$", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .ifEmpty { segment }
+        return AutonomousTask(
+            instruction = segment,
+            targetApp = "Active App Search",
+            targetPackage = null,
+            steps = listOf(
+                ExecutionStep(
+                    title = "Tap search & enter '$query'",
+                    actionType = ActionType.IN_APP_SEARCH,
+                    targetQuery = query
+                )
+            ),
+            status = TaskState.PLANNING,
+            requiredPermissions = listOf("Accessibility Service")
+        )
+    }
+
+    private fun buildOpenAndSearchAppTask(segment: String): AutonomousTask? {
+        val appPart = segment.substringAfter("open ", "").substringBefore(" and search").trim()
+        val queryPart = segment.substringAfter(" and search ", "").removePrefix("for ").trim()
+        if (appPart.isEmpty() || queryPart.isEmpty()) return buildOpenAppTask(segment)
+        val spec = registry.findByKeyword(appPart)
+        val installed = appsProvider.findAppByQuery(appPart)
+        val targetPkg = spec?.packageName ?: installed?.packageName ?: appPart
+        val display = spec?.displayName ?: installed?.appName ?: appPart
+        return AutonomousTask(
+            instruction = segment,
+            targetApp = display,
+            targetPackage = targetPkg,
+            steps = listOf(
+                ExecutionStep(
+                    title = "Open $display",
+                    actionType = ActionType.LAUNCH_APP,
+                    targetQuery = targetPkg
+                ),
+                ExecutionStep(
+                    title = "Virtual-tap Search & search '$queryPart'",
+                    actionType = ActionType.IN_APP_SEARCH,
+                    targetQuery = queryPart
+                ),
+                ExecutionStep(
+                    title = "Verify $display active",
+                    actionType = ActionType.VERIFY_UI_STATE,
+                    targetQuery = targetPkg
+                )
+            ),
+            status = TaskState.PLANNING,
+            requiredPermissions = listOf("Accessibility Service")
+        )
     }
 
     private fun buildWhatsAppTask(segment: String): AutonomousTask {

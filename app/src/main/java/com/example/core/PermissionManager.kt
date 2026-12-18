@@ -138,6 +138,18 @@ class PermissionManager(private val context: Context) {
     fun createAccessibilitySettingsIntent(): Intent =
         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    fun createDefaultAssistantRoleIntent(): Intent? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+            ) {
+                return roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+            }
+        }
+        return null
+    }
+
     fun createDefaultAssistantSettingsIntent(): Intent =
         Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 

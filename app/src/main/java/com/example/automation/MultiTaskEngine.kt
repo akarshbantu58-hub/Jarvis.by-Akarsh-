@@ -151,9 +151,9 @@ class TaskExecutor(
                         IllegalStateException("Accessibility Service is disabled. Enable JARVIS Accessibility Service to search inside ${task.targetApp}.")
                     )
                 }
-                val clickedSearch = accessibilityController.clickByText("Search")
-                if (clickedSearch) delay(600)
-                val typed = accessibilityController.enterText(step.targetQuery, listOf("search", "type", "find"))
+                accessibilityController.virtualTapByText("Search")
+                delay(600)
+                val typed = accessibilityController.enterText(step.targetQuery, listOf("search", "type", "find"), submitIme = true)
                 delay(900)
                 val matches = accessibilityController.findMatchingLabels(step.targetQuery.removePrefix("@"))
                 if (matches.size > 1) {
@@ -173,16 +173,22 @@ class TaskExecutor(
                         return Result.failure(IllegalStateException("Contact/account selection cancelled by user."))
                     }
                     val chosen = decision.selectedCandidate ?: matches.first()
-                    accessibilityController.clickByText(chosen)
+                    accessibilityController.virtualTapByText(chosen)
                     delay(700)
                     Result.success("Selected '$chosen'")
                 } else if (matches.size == 1 || typed) {
-                    matches.firstOrNull()?.let { accessibilityController.clickByText(it) }
+                    matches.firstOrNull()?.let { accessibilityController.virtualTapByText(it) }
                     delay(700)
                     Result.success("Located '${step.targetQuery}'")
                 } else {
                     Result.failure(IllegalStateException("Could not find '${step.targetQuery}' in ${task.targetApp}."))
                 }
+            }
+            ActionType.VIRTUAL_TAP -> {
+                accessibilityController.virtualTapByText(step.targetQuery)
+            }
+            ActionType.IN_APP_SEARCH -> {
+                accessibilityController.performInAppSearch(step.targetQuery)
             }
             ActionType.ACCESSIBILITY_OPEN_FIRST_REEL -> {
                 if (!accessibilityController.isServiceActive()) {
@@ -203,7 +209,7 @@ class TaskExecutor(
                     return Result.failure(IllegalStateException("Accessibility Service is required to prepare text in ${task.targetApp}."))
                 }
                 if (step.actionType == ActionType.ACCESSIBILITY_PREPARE_SOCIAL_ACTION) {
-                    accessibilityController.clickByText(step.targetQuery)
+                    accessibilityController.virtualTapByText(step.targetQuery)
                     delay(500)
                 }
                 val entered = accessibilityController.enterText(
@@ -232,7 +238,7 @@ class TaskExecutor(
                     return Result.failure(IllegalStateException("User declined external action (${step.targetQuery})."))
                 }
                 if (accessibilityController.isServiceActive()) {
-                    accessibilityController.clickByText(step.targetQuery)
+                    accessibilityController.virtualTapByText(step.targetQuery)
                 }
                 Result.success("User approved and executed '${step.targetQuery}'")
             }
@@ -241,12 +247,23 @@ class TaskExecutor(
                 if (ok) Result.success(msg) else Result.failure(IllegalStateException(msg))
             }
             ActionType.ACCESSIBILITY_CLICK -> {
-                if (accessibilityController.clickByText(step.targetQuery)) Result.success("Clicked ${step.targetQuery}")
-                else Result.failure(IllegalStateException("Element '${step.targetQuery}' not found."))
+                accessibilityController.virtualTapByText(step.targetQuery)
             }
             ActionType.ACCESSIBILITY_SCROLL -> {
-                if (accessibilityController.scrollForward()) Result.success("Scrolled")
+                if (accessibilityController.scrollForward()) Result.success("Scrolled down")
                 else Result.failure(IllegalStateException("No scrollable view found."))
+            }
+            ActionType.ACCESSIBILITY_SCROLL_UP -> {
+                if (accessibilityController.scrollBackward()) Result.success("Scrolled up")
+                else Result.failure(IllegalStateException("No scrollable view found."))
+            }
+            ActionType.GLOBAL_BACK -> {
+                if (accessibilityController.performBack()) Result.success("Navigated Back")
+                else Result.failure(IllegalStateException("Accessibility Service required for Back navigation."))
+            }
+            ActionType.GLOBAL_HOME -> {
+                if (accessibilityController.performHome()) Result.success("Returned to Home screen")
+                else Result.failure(IllegalStateException("Accessibility Service required for Home navigation."))
             }
             ActionType.READ_SCREEN -> {
                 val text = accessibilityController.inspectScreen()?.summarizeVisibleText().orEmpty()

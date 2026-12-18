@@ -14,10 +14,13 @@ class ElementFinder {
         val results = mutableListOf<AccessibilityNodeInfo>()
 
         fun visit(node: AccessibilityNodeInfo, depth: Int) {
-            if (depth > 14 || node.isPassword) return
+            if (depth > 16 || node.isPassword) return
             val text = node.text?.toString()?.lowercase().orEmpty()
             val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
-            val matches = text.contains(q) || desc.contains(q)
+            val hint = node.hintText?.toString()?.lowercase().orEmpty()
+            val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+            val matches = text.contains(q) || desc.contains(q) || hint.contains(q) ||
+                (q.length >= 3 && viewId.substringAfterLast('/').contains(q))
             if (matches && (!clickableOnly || hasClickableAncestor(node))) {
                 results.add(node)
             }
@@ -30,12 +33,26 @@ class ElementFinder {
         return results
     }
 
+    fun findSearchTrigger(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (root == null) return null
+        val keywords = listOf("search", "explore", "find", "look up")
+        for (kw in keywords) {
+            val clickable = findByTextOrDescription(root, kw, clickableOnly = true).firstOrNull()
+            if (clickable != null) return clickable
+        }
+        for (kw in keywords) {
+            val anyNode = findByTextOrDescription(root, kw, clickableOnly = false).firstOrNull()
+            if (anyNode != null) return anyNode
+        }
+        return null
+    }
+
     fun findFirstEditable(root: AccessibilityNodeInfo?, hintKeywords: List<String> = emptyList()): AccessibilityNodeInfo? {
         if (root == null) return null
         val editables = mutableListOf<AccessibilityNodeInfo>()
 
         fun visit(node: AccessibilityNodeInfo, depth: Int) {
-            if (depth > 14 || node.isPassword) return
+            if (depth > 16 || node.isPassword) return
             if (node.isEditable || node.className?.toString()?.contains("EditText") == true) {
                 editables.add(node)
             }
@@ -58,7 +75,7 @@ class ElementFinder {
     fun findFirstScrollable(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (root == null) return null
         fun visit(node: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? {
-            if (depth > 14) return null
+            if (depth > 16) return null
             if (node.isScrollable) return node
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { child ->
@@ -73,7 +90,7 @@ class ElementFinder {
     fun findClickableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         var current = node
         var hops = 0
-        while (current != null && hops < 5) {
+        while (current != null && hops < 6) {
             if (current.isClickable && !current.isPassword) return current
             current = current.parent
             hops++

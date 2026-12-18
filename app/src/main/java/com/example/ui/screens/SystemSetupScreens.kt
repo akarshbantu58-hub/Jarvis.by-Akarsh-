@@ -68,6 +68,12 @@ fun PermissionsScreen(viewModel: JarvisViewModel) {
         viewModel.refreshPermissionsAndTelemetry()
     }
 
+    val assistantRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.refreshPermissionsAndTelemetry()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -134,7 +140,14 @@ fun PermissionsScreen(viewModel: JarvisViewModel) {
                                         }
                                         PermissionKind.OVERLAY -> viewModel.openOverlaySettings(context)
                                         PermissionKind.ACCESSIBILITY -> viewModel.openAccessibilitySettings(context)
-                                        PermissionKind.DEFAULT_ASSISTANT -> viewModel.openDefaultAssistantSettings(context)
+                                        PermissionKind.DEFAULT_ASSISTANT -> {
+                                            val roleIntent = viewModel.getDefaultAssistantRoleIntent()
+                                            if (roleIntent != null) {
+                                                assistantRoleLauncher.launch(roleIntent)
+                                            } else {
+                                                viewModel.openDefaultAssistantSettings(context)
+                                            }
+                                        }
                                         PermissionKind.LOCATION -> runtimePermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                                         PermissionKind.CAMERA -> runtimePermLauncher.launch(Manifest.permission.CAMERA)
                                     }

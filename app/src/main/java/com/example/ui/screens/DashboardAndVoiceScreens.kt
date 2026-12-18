@@ -194,14 +194,53 @@ fun DashboardScreen(
                             Text("Speak")
                         }
                         FilledTonalButton(
-                            onClick = { viewModel.toggleOverlay(context, !overlayActive) },
+                            onClick = {
+                                if (overlayActive) viewModel.toggleOverlay(context, false)
+                                else viewModel.launchSiriOverlayPanel(context)
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("dashboard_overlay_button")
                         ) {
-                            Icon(Icons.Default.Layers, contentDescription = "Floating Orb")
+                            Icon(Icons.Default.Layers, contentDescription = "Siri Overlay")
                             Spacer(Modifier.width(6.dp))
-                            Text(if (overlayActive) "Hide Orb" else "Float Orb")
+                            Text(if (overlayActive) "Hide Orb" else "Siri Overlay")
+                        }
+                    }
+                }
+            }
+
+            val isDefaultAssistant = permissions.firstOrNull {
+                it.kind == com.example.core.PermissionKind.DEFAULT_ASSISTANT
+            }?.isGranted == true
+            if (!isDefaultAssistant) {
+                JarvisGlassCard(highlightBorder = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Set as Default Assistant", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Summon JARVIS like Siri from the Android power button or corner swipe.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val roleIntent = viewModel.getDefaultAssistantRoleIntent()
+                                if (roleIntent != null) {
+                                    context.startActivity(roleIntent)
+                                } else {
+                                    viewModel.openDefaultAssistantSettings(context)
+                                }
+                            },
+                            modifier = Modifier.testTag("dashboard_set_default_assistant_button")
+                        ) {
+                            Text("Enable")
                         }
                     }
                 }
@@ -211,13 +250,13 @@ fun DashboardScreen(
 
             // Quick Command Input
             JarvisGlassCard {
-                Text("Autonomous Command Dispatch", style = MaterialTheme.typography.titleMedium)
+                Text("Autonomous Command, Virtual Tap & Search", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = quickCommand,
                         onValueChange = { quickCommand = it },
-                        placeholder = { Text("e.g. Open WhatsApp and message Tarun...") },
+                        placeholder = { Text("e.g. Tap Search, Search YouTube for GTA 6...") },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -247,10 +286,12 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val samples = listOf(
+                        "Tap Search",
+                        "Open YouTube and search for GTA 6",
                         "Open WhatsApp and prepare a message to Tarun saying I will come tomorrow",
                         "Open Instagram and search for @example, find its first reel and prepare a comment saying super",
-                        "Open YouTube and search for GTA 6",
                         "Open my browser and search for the latest Android news",
+                        "Scroll down",
                         "Read my screen"
                     )
                     samples.forEach { sample ->
