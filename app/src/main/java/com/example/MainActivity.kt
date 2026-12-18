@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
 import com.example.ui.JarvisViewModel
 import com.example.ui.navigation.JarvisRootApp
 import com.example.ui.theme.JarvisTheme
@@ -16,6 +17,8 @@ import com.example.ui.theme.JarvisTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure Firebase App Check with launch intent before any UI, ViewModel, or Firebase call
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val viewModel: JarvisViewModel = viewModel()

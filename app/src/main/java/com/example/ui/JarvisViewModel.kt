@@ -48,6 +48,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.Eagerly, JarvisSettings())
 
     val coreState: StateFlow<JarvisCoreState> = container.coreState
+    val streamingReply: StateFlow<String> = container.streamingReply
+    val isFirebaseConnected: Boolean get() = container.aiRepository.isFirebaseConnected
+    val aiStatusLabel: String get() = container.aiRepository.connectionStatusLabel
     val isSpeaking: StateFlow<Boolean> = container.ttsEngine.isSpeaking
     val availableVoices: StateFlow<List<String>> = container.ttsEngine.availableVoices
     val isVoiceListening: StateFlow<Boolean> = container.voiceCommandEngine.isListening
@@ -120,7 +123,20 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             WakeWordService.wakeEvents.collectLatest {
+                container.setCoreState(JarvisCoreState.ACTIVATING)
+                kotlinx.coroutines.delay(420L)
                 startVoiceCommandCapture()
+            }
+        }
+
+        viewModelScope.launch {
+            container.coreState.collectLatest { state ->
+                if (state == JarvisCoreState.SUCCESS) {
+                    kotlinx.coroutines.delay(1100L)
+                    if (container.coreState.value == JarvisCoreState.SUCCESS) {
+                        container.setCoreState(JarvisCoreState.IDLE)
+                    }
+                }
             }
         }
     }

@@ -260,7 +260,7 @@ fun SettingsHubScreen(
 
             // AI & Gemini Model Selection
             JarvisGlassCard(highlightBorder = true) {
-                Text("Gemini AI Engine", style = MaterialTheme.typography.titleMedium)
+                Text("Firebase AI Logic • Live Gemini", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(6.dp))
                 FirebaseNoticeBanner()
                 Spacer(modifier = Modifier.height(8.dp))

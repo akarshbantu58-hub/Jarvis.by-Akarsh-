@@ -4,7 +4,7 @@
     <string name="accessibility_service_description">Allows JARVIS AI to read visible on-screen text and perform user-approved navigation steps in supported apps. JARVIS never interacts with passwords, biometrics, payment screens, CAPTCHAs, or permission dialogs.</string>
     <string name="voice_interaction_label">JARVIS AI Assistant</string>
     <string name="overlay_fgs_subtype">User-activated floating JARVIS orb overlay</string>
-    <string name="firebase_notice_banner">Sample AI Mode: Connect Firebase in AI Studio to enable live Gemini intelligence.</string>
+    <string name="firebase_notice_banner">Firebase AI Logic active • Powered by live Gemini models.</string>
     <string name="wakeword_notification_title">JARVIS Hands-Free Active</string>
     <string name="wakeword_notification_text">Listening locally for \"Hey JARVIS\". Tap Stop to disable.</string>
     <string name="overlay_notification_title">JARVIS Floating Orb</string>

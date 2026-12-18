@@ -8,10 +8,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,10 +42,11 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.JarvisCoreState
 import com.example.settings.AnimationIntensity
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Apple Liquid Glass surface with multi-layered frosted depth,
- * specular top-edge light catch, and smooth rounded squircle corners.
+ * Compatibility wrapper delegating to the reusable [GlassCard] component.
  */
 @Composable
 fun JarvisGlassCard(
@@ -56,55 +55,16 @@ fun JarvisGlassCard(
     cornerRadius: Dp = 26.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val borderBrush = if (highlightBorder) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.45f),
-                accent.copy(alpha = 0.72f),
-                Color(0xFFA855F7).copy(alpha = 0.50f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.06f),
-                accent.copy(alpha = 0.16f)
-            )
-        )
-    }
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(cornerRadius),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.66f),
-        border = BorderStroke(1.dp, borderBrush),
-        tonalElevation = 0.dp,
-        shadowElevation = 8.dp
-    ) {
-        Box(
-            modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.09f),
-                            accent.copy(alpha = 0.03f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .padding(18.dp)
-        ) {
-            Column(content = content)
-        }
-    }
+    GlassCard(
+        modifier = modifier,
+        highlightBorder = highlightBorder,
+        cornerRadius = cornerRadius,
+        content = content
+    )
 }
 
 /**
- * Full-screen Apple Intelligence / Siri perimeter glowing aura frame.
- * Animates a rotating iridescent spectrum along the screen bezel whenever
- * JARVIS is listening, thinking, speaking, or executing.
+ * Full-screen Siri-inspired perimeter edge-glow aura reacting smoothly to all 8 core states.
  */
 @Composable
 fun SiriEdgeGlowFrame(
@@ -113,30 +73,44 @@ fun SiriEdgeGlowFrame(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val isActive = coreState != JarvisCoreState.IDLE
+    val effective = rememberEffectiveAnimationIntensity(intensity)
+    val targetAlpha = when (coreState) {
+        JarvisCoreState.IDLE -> 0f
+        JarvisCoreState.ACTIVATING -> 0.96f
+        JarvisCoreState.LISTENING -> 0.92f
+        JarvisCoreState.THINKING -> 0.88f
+        JarvisCoreState.SPEAKING -> 0.94f
+        JarvisCoreState.EXECUTING -> 0.82f
+        JarvisCoreState.SUCCESS -> 0.72f
+        JarvisCoreState.ERROR -> 0.85f
+    }
     val glowAlpha by animateFloatAsState(
-        targetValue = if (isActive) 0.92f else 0f,
+        targetValue = targetAlpha,
         animationSpec = tween(durationMillis = 360),
         label = "siri_edge_alpha"
     )
 
-    val transition = rememberInfiniteTransition(label = "siri_edge_rotation")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = when (intensity) {
-                    AnimationIntensity.LOW -> 6000
-                    AnimationIntensity.BALANCED -> 3400
-                    AnimationIntensity.HIGH -> 2200
-                },
-                easing = LinearEasing
+    val angle = if (effective == AnimationIntensity.LOW || glowAlpha <= 0.01f) {
+        45f
+    } else {
+        val transition = rememberInfiniteTransition(label = "siri_edge_rotation")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = when {
+                        coreState == JarvisCoreState.THINKING || coreState == JarvisCoreState.ACTIVATING -> 2000
+                        effective == AnimationIntensity.BALANCED -> 3400
+                        else -> 2400
+                    },
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
             ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "siri_edge_angle"
-    )
+            label = "siri_edge_angle"
+        ).value
+    }
 
     val primary = MaterialTheme.colorScheme.primary
     val errorColor = MaterialTheme.colorScheme.error
@@ -147,36 +121,34 @@ fun SiriEdgeGlowFrame(
             .drawWithContent {
                 drawContent()
                 if (glowAlpha > 0.01f) {
-                    val palette = if (coreState == JarvisCoreState.ERROR) {
-                        listOf(errorColor, Color(0xFFFF7043), errorColor)
-                    } else {
-                        listOf(
+                    val palette = when (coreState) {
+                        JarvisCoreState.ERROR -> listOf(errorColor, Color(0xFFFF7043), errorColor)
+                        JarvisCoreState.SUCCESS -> listOf(Color(0xFF38BDF8), primary, Color.White, primary)
+                        else -> listOf(
                             primary,
                             Color(0xFF38BDF8),
                             Color(0xFF6366F1),
                             Color(0xFFA855F7),
-                            Color(0xFFEC4899),
+                            Color(0xFFFFFFFF),
                             primary
                         )
                     }
                     val cx = size.width / 2f
                     val cy = size.height / 2f
                     val rad = Math.toRadians(angle.toDouble())
-                    val dx = (kotlin.math.cos(rad) * size.width * 0.6f).toFloat()
-                    val dy = (kotlin.math.sin(rad) * size.height * 0.6f).toFloat()
+                    val dx = (cos(rad) * size.width * 0.62f).toFloat()
+                    val dy = (sin(rad) * size.height * 0.62f).toFloat()
                     val brush = Brush.linearGradient(
                         colors = palette.map { it.copy(alpha = glowAlpha) },
                         start = Offset(cx - dx, cy - dy),
                         end = Offset(cx + dx, cy + dy)
                     )
-                    // Soft outer glow stroke
                     drawRoundRect(
                         brush = brush,
                         cornerRadius = CornerRadius(32.dp.toPx(), 32.dp.toPx()),
-                        style = Stroke(width = 14.dp.toPx()),
+                        style = Stroke(width = 16.dp.toPx()),
                         blendMode = BlendMode.Screen
                     )
-                    // Crisp inner luminous bezel
                     drawRoundRect(
                         brush = brush,
                         cornerRadius = CornerRadius(32.dp.toPx(), 32.dp.toPx()),
@@ -191,16 +163,17 @@ fun SiriEdgeGlowFrame(
 
 @Composable
 fun FirebaseNoticeBanner(modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.tertiary
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
+        color = accent.copy(alpha = 0.10f),
         border = BorderStroke(
             1.dp,
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.22f),
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    Color.White.copy(alpha = 0.28f),
+                    accent.copy(alpha = 0.42f)
                 )
             )
         )
@@ -211,9 +184,9 @@ fun FirebaseNoticeBanner(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.Start
         ) {
             Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = "Firebase AI status notice",
-                tint = MaterialTheme.colorScheme.primary,
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = "Firebase AI Logic live status",
+                tint = accent,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -237,7 +210,7 @@ fun StatusPill(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = tint.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f))
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.48f))
     ) {
         Text(
             text = label,

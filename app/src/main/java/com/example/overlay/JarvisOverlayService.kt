@@ -186,9 +186,10 @@ class JarvisOverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    // Gravity is BOTTOM | END so x/y offsets move opposite to raw deltas
-                    layoutParams.x = initialX - (event.rawX - touchX).toInt()
-                    layoutParams.y = initialY - (event.rawY - touchY).toInt()
+                    val maxX = (resources.displayMetrics.widthPixels - sizePx).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - sizePx - (48 * density).toInt()).coerceAtLeast(0)
+                    layoutParams.x = (initialX - (event.rawX - touchX).toInt()).coerceIn(0, maxX)
+                    layoutParams.y = (initialY - (event.rawY - touchY).toInt()).coerceIn(0, maxY)
                     windowManager.updateViewLayout(container, layoutParams)
                     true
                 }
@@ -197,8 +198,8 @@ class JarvisOverlayService : Service() {
                     val dy = abs(event.rawY - touchY)
                     val duration = System.currentTimeMillis() - downTime
                     if (dx < 12 * density && dy < 12 * density) {
-                        if (duration >= 650) {
-                            stopOverlay(this@JarvisOverlayService)
+                        if (duration >= 600) {
+                            showQuickSettingsPanel()
                         } else {
                             toggleCompactPanel()
                         }
@@ -436,6 +437,102 @@ class JarvisOverlayService : Service() {
         compactPanelView = panel
         isPanelOpen = true
         windowManager.addView(panel, panelParams)
+    }
+
+    private fun showQuickSettingsPanel() {
+        if (isPanelOpen) {
+            toggleCompactPanel()
+        }
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val screenWidth = resources.displayMetrics.widthPixels
+        val targetWidth = minOf((320 * density).toInt(), (screenWidth * 0.88f).toInt())
+
+        val params = WindowManager.LayoutParams(
+            targetWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (32 * density).toInt()
+        }
+
+        val app = application as JarvisApplication
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.parseColor("#EB0B152A"),
+                    Color.parseColor("#F5040915")
+                )
+            ).apply {
+                cornerRadius = 28f * density
+                setStroke((1.5f * density).toInt(), Color.argb(135, 255, 255, 255))
+            }
+        }
+
+        val title = TextView(this).apply {
+            text = "JARVIS QUICK SETTINGS"
+            setTextColor(accentColorInt)
+            textSize = 13f
+            setPadding(0, 0, 0, (10 * density).toInt())
+        }
+        panel.addView(title)
+
+        val btnLp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = (8 * density).toInt() }
+
+        panel.addView(styledActionButton("Open Full-Screen Voice HUD", density, primary = true).apply {
+            setOnClickListener {
+                startActivity(Intent(this@JarvisOverlayService, com.example.SiriInvocationActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                })
+                toggleCompactPanel()
+            }
+        }, btnLp)
+
+        panel.addView(styledActionButton("Toggle Hands-Free Wake Service", density, primary = false).apply {
+            setOnClickListener {
+                val running = com.example.wakeword.WakeWordService.serviceRunning.value
+                if (running) com.example.wakeword.WakeWordService.stopService(this@JarvisOverlayService)
+                else com.example.wakeword.WakeWordService.startService(this@JarvisOverlayService)
+                toggleCompactPanel()
+            }
+        }, btnLp)
+
+        panel.addView(styledActionButton("Open Main App", density, primary = false).apply {
+            setOnClickListener {
+                startActivity(Intent(this@JarvisOverlayService, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+                toggleCompactPanel()
+            }
+        }, btnLp)
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val halfLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = (6 * density).toInt()
+        }
+        row.addView(styledActionButton("Hide Orb", density, primary = false).apply {
+            setOnClickListener { stopOverlay(this@JarvisOverlayService) }
+        }, halfLp)
+        row.addView(styledActionButton("Close", density, primary = false).apply {
+            setOnClickListener { toggleCompactPanel() }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(row)
+
+        compactPanelView = panel
+        isPanelOpen = true
+        windowManager.addView(panel, params)
     }
 
     private fun styledActionButton(label: String, density: Float, primary: Boolean): Button {

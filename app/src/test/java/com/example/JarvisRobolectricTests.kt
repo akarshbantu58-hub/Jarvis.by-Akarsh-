@@ -130,4 +130,22 @@ class JarvisRobolectricTests {
             serviceInfo.permission
         )
     }
+
+    @Test
+    fun coreState_containsAllEightSiriStates() {
+        val names = com.example.core.JarvisCoreState.entries.map { it.name }.toSet()
+        assertEquals(
+            setOf("IDLE", "ACTIVATING", "LISTENING", "THINKING", "SPEAKING", "EXECUTING", "SUCCESS", "ERROR"),
+            names
+        )
+    }
+
+    @Test
+    fun firebaseAiRepository_reportsLiveConnectionAndDefaultModel() {
+        val repo = com.example.ai.FirebaseAiRepository()
+        assertTrue(repo.isFirebaseConnected)
+        assertEquals("gemini-4-hydrogen", repo.selectedModel)
+        repo.updateSelectedModel("gemini-3.5-flash-lite")
+        assertEquals("gemini-3.5-flash-lite", repo.selectedModel)
+    }
 }

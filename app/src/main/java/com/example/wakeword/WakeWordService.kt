@@ -152,15 +152,11 @@ class WakeWordService : Service() {
 
     private fun handleWakeTriggered() {
         updateNotification(paused = true)
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isInteractive) {
-            // Wake screen into lockscreen-safe Siri Liquid Glass invocation sheet
-            val wakeIntent = Intent(this, SiriInvocationActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            runCatching { startActivity(wakeIntent) }
-                .onFailure { Log.w(TAG, "Could not launch screen-off invocation UI: ${it.message}") }
+        val wakeIntent = Intent(this, SiriInvocationActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
+        runCatching { startActivity(wakeIntent) }
+            .onFailure { Log.w(TAG, "Could not launch Siri invocation UI: ${it.message}") }
         _wakeEvents.tryEmit(Unit)
     }
 

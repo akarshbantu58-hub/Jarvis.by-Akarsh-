@@ -7,7 +7,7 @@ import com.example.accessibility.AccessibilityController
 import com.example.accessibility.AppNavigator
 import com.example.ai.AiRepository
 import com.example.ai.ChatTurn
-import com.example.ai.PlaceholderAiRepository
+import com.example.ai.FirebaseAiRepository
 import com.example.automation.ActionRegistry
 import com.example.automation.ConfirmationManager
 import com.example.automation.MultiTaskEngine
@@ -32,6 +32,7 @@ import com.example.voice.TextToSpeechEngine
 import com.example.voice.VoiceCommandEngine
 import com.example.wakeword.WakeWordEngine
 import com.example.wakeword.WakeWordService
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,10 +40,12 @@ import kotlinx.coroutines.flow.first
 
 enum class JarvisCoreState {
     IDLE,
+    ACTIVATING,
     LISTENING,
     THINKING,
     SPEAKING,
     EXECUTING,
+    SUCCESS,
     ERROR
 }
 
@@ -63,7 +66,7 @@ class AppContainer(context: Context) {
     val deviceInfoProvider by lazy { DeviceInfoProvider(appContext) }
     val installedAppsProvider by lazy { InstalledAppsProvider(appContext) }
 
-    val aiRepository: AiRepository by lazy { PlaceholderAiRepository() }
+    val aiRepository: AiRepository by lazy { FirebaseAiRepository() }
 
     val accessibilityController by lazy { AccessibilityController() }
     val appNavigator by lazy { AppNavigator(appContext, installedAppsProvider, accessibilityController) }
@@ -107,6 +110,9 @@ class AppContainer(context: Context) {
 
     private val _coreState = MutableStateFlow(JarvisCoreState.IDLE)
     val coreState: StateFlow<JarvisCoreState> = _coreState.asStateFlow()
+
+    private val _streamingReply = MutableStateFlow("")
+    val streamingReply: StateFlow<String> = _streamingReply.asStateFlow()
 
     private val _lastErrorLog = MutableStateFlow<String?>(null)
     val lastErrorLog: StateFlow<String?> = _lastErrorLog.asStateFlow()
@@ -188,21 +194,46 @@ class AppContainer(context: Context) {
                 val activeSummary = multiTaskEngine.activeTask.value?.let {
                     "${it.instruction} [${it.status.name}]"
                 }
-                val aiResult = aiRepository.generateChatReply(
-                    prompt = intent.prompt.ifEmpty { trimmed },
-                    history = emptyList<ChatTurn>(),
-                    memoryContext = memContext,
-                    languageCode = settings.language.code,
-                    activeTaskSummary = activeSummary
-                )
+                val recentHistory = memoryRepository.chatMessages.first().takeLast(12).map {
+                    ChatTurn(role = it.role, text = it.text)
+                }
+                _streamingReply.value = ""
+                val repo = aiRepository
+                val aiResult = if (repo is FirebaseAiRepository) {
+                    repo.generateChatReplyStreaming(
+                        prompt = intent.prompt.ifEmpty { trimmed },
+                        history = recentHistory,
+                        memoryContext = memContext,
+                        languageCode = settings.language.code,
+                        activeTaskSummary = activeSummary,
+                        onPartialText = { partial -> _streamingReply.value = partial }
+                    )
+                } else {
+                    repo.generateChatReply(
+                        prompt = intent.prompt.ifEmpty { trimmed },
+                        history = recentHistory,
+                        memoryContext = memContext,
+                        languageCode = settings.language.code,
+                        activeTaskSummary = activeSummary
+                    )
+                }
+                _streamingReply.value = ""
+                if (aiResult.notice != null && aiResult.text.startsWith("AI Error:")) {
+                    _lastErrorLog.value = aiResult.notice
+                }
                 memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse)
-                speakAndResume(aiResult.text, speakReply, settings)
-                aiResult.text
+                if (aiResult.text.startsWith("AI Error:")) {
+                    _coreState.value = JarvisCoreState.ERROR
+                    aiResult.text
+                } else {
+                    speakAndResume(aiResult.text, speakReply, settings)
+                    aiResult.text
+                }
             }
         }
     }
 
-    private fun speakAndResume(
+    private suspend fun speakAndResume(
         text: String,
         speakReply: Boolean,
         settings: com.example.settings.JarvisSettings
@@ -216,14 +247,18 @@ class AppContainer(context: Context) {
                 volume = settings.ttsVolume,
                 voiceName = settings.ttsVoiceName,
                 onDone = {
-                    _coreState.value = JarvisCoreState.IDLE
+                    _coreState.value = JarvisCoreState.SUCCESS
                     if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
                         WakeWordService.resumeListening(appContext)
                     }
                 }
             )
         } else {
-            _coreState.value = JarvisCoreState.IDLE
+            _coreState.value = JarvisCoreState.SUCCESS
+            delay(850L)
+            if (_coreState.value == JarvisCoreState.SUCCESS) {
+                _coreState.value = JarvisCoreState.IDLE
+            }
             if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
                 WakeWordService.resumeListening(appContext)
             }
