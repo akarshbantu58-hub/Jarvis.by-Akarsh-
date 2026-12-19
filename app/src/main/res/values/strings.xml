@@ -9,4 +9,5 @@
     <string name="wakeword_notification_text">Listening locally for \"Hey JARVIS\". Tap Stop to disable.</string>
     <string name="overlay_notification_title">JARVIS Floating Orb</string>
     <string name="overlay_notification_text">Floating assistant orb is active over other apps.</string>
+    <string name="notification_listener_label">JARVIS AI Notification Assistant</string>
 </resources>

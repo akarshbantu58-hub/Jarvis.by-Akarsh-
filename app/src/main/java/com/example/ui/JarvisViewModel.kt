@@ -8,18 +8,25 @@ import androidx.lifecycle.viewModelScope
 import com.example.JarvisApplication
 import com.example.accessibility.ScreenSnapshot
 import com.example.ai.SmartAiToolType
+import com.example.agent.AgentApprovalRequest
+import com.example.agent.AgentProgressSnapshot
+import com.example.agent.AgentTask
+import com.example.agent.CommunicationDraft
+import com.example.agent.ReplyTone
 import com.example.automation.AutonomousTask
 import com.example.automation.ConfirmationRequest
 import com.example.core.DeviceTelemetry
 import com.example.core.JarvisCoreState
 import com.example.core.LaunchableApp
 import com.example.core.PermissionStatusItem
+import com.example.database.AgentFeedbackEntity
 import com.example.database.ChatMessageEntity
 import com.example.database.MemoryCategory
 import com.example.database.MemoryEntity
 import com.example.database.NoteEntity
 import com.example.database.ReminderEntity
 import com.example.database.TaskHistoryEntity
+import com.example.integrations.AppIntegrationState
 import com.example.overlay.JarvisOverlayService
 import com.example.settings.AccentPreset
 import com.example.settings.AnimationIntensity
@@ -66,6 +73,19 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val activeTask: StateFlow<AutonomousTask?> = container.multiTaskEngine.activeTask
     val queuedTasks: StateFlow<List<AutonomousTask>> = container.multiTaskEngine.queuedTasks
     val pendingConfirmation: StateFlow<ConfirmationRequest?> = container.confirmationManager.pendingRequest
+
+    // Persistent Autonomous Agent Engine
+    val agentTasks: StateFlow<List<AgentTask>> = container.agentTaskManager.tasks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val agentProgress: StateFlow<AgentProgressSnapshot> = container.agentTaskManager.progressSnapshot
+    val agentApproval: StateFlow<AgentApprovalRequest?> = container.agentTaskManager.pendingApproval
+    val communicationDrafts: StateFlow<List<CommunicationDraft>> = container.agentTaskManager.communicationDrafts
+    val lastCommunicationSummary: StateFlow<String?> = container.agentTaskManager.lastCommunicationSummary
+    val agentFeedback: StateFlow<List<AgentFeedbackEntity>> = container.agentTaskManager.feedbackList
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Universal App Connectivity (105 apps)
+    val appIntegrations: StateFlow<List<AppIntegrationState>> = container.appIntegrationManager.states
 
     val chatMessages: StateFlow<List<ChatMessageEntity>> = container.memoryRepository.chatMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -120,6 +140,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     init {
         refreshPermissionsAndTelemetry()
         loadInstalledApps()
+        container.agentTaskManager.startObserving()
+        refreshAppIntegrations()
 
         viewModelScope.launch {
             WakeWordService.wakeEvents.collectLatest {
@@ -249,9 +271,90 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // Autonomous Agent Engine actions
+    fun startAgentTask(instruction: String) {
+        viewModelScope.launch {
+            container.agentTaskManager.startTask(instruction, useAiRefinement = true)
+            _statusBanner.value = "Agent task dispatched."
+        }
+    }
+
+    fun scheduleBackgroundAgentTask(instruction: String, delayMinutes: Long = 1L) {
+        viewModelScope.launch {
+            container.agentTaskManager.scheduleBackgroundTask(instruction, delayMinutes)
+            _statusBanner.value = "Queued via WorkManager (battery-friendly)."
+        }
+    }
+
+    fun pauseAgentTask(taskId: String) {
+        viewModelScope.launch { container.agentTaskManager.pauseTask(taskId) }
+    }
+
+    fun resumeAgentTask(taskId: String) {
+        viewModelScope.launch { container.agentTaskManager.resumeTask(taskId) }
+    }
+
+    fun stopAgentTask(taskId: String) {
+        viewModelScope.launch { container.agentTaskManager.stopTask(taskId) }
+    }
+
+    fun submitAgentApproval(approved: Boolean, editedDraft: String? = null) {
+        container.agentTaskManager.submitApproval(approved, editedDraft)
+    }
+
+    fun saveAgentFeedback(taskId: String, outcome: String, correctionNote: String, learnedPreference: String?) {
+        viewModelScope.launch {
+            container.agentTaskManager.saveFeedback(taskId, outcome, correctionNote, learnedPreference)
+            _statusBanner.value = "Feedback saved for future plans."
+        }
+    }
+
+    fun analyzeNotificationsAndDraftReplies(tone: ReplyTone) {
+        viewModelScope.launch {
+            container.agentTaskManager.analyzeNotificationsAndDraftReplies(tone)
+        }
+    }
+
+    // Universal App Connect actions
+    fun refreshAppIntegrations() {
+        viewModelScope.launch { container.appIntegrationManager.refreshAll() }
+    }
+
+    fun connectIntegration(appId: String) {
+        viewModelScope.launch {
+            container.appIntegrationManager.connectApp(appId)
+            _statusBanner.value = "Connection metadata saved."
+        }
+    }
+
+    fun disconnectIntegration(appId: String) {
+        viewModelScope.launch {
+            container.appIntegrationManager.disconnectApp(appId)
+            _statusBanner.value = "Disconnected integration."
+        }
+    }
+
+    fun checkIntegrationHealth(appId: String) {
+        viewModelScope.launch {
+            val res = container.appIntegrationManager.checkSingleHealth(appId)
+            res?.let { _statusBanner.value = "${it.profile.appName}: ${it.healthSummary}" }
+        }
+    }
+
+    fun masterDisconnectIntegrations() {
+        viewModelScope.launch {
+            container.appIntegrationManager.masterDisconnectAndClear()
+            _statusBanner.value = "All app connections disconnected & cleared."
+        }
+    }
+
+    fun openNotificationListenerSettings(context: Context) {
+        container.appPermissionManager.openNotificationListenerSettings()
+    }
+
     // App launch & Registry
     fun allAppIntegrations() = container.actionRegistry.allIntegrations()
-    fun launchPackage(packageName: String): Boolean = container.installedAppsProvider.launchApp(packageName)
+    fun launchPackage(packageName: String): Boolean = container.appIntegrationManager.launchApp(packageName)
 
     // Permission setting intents
     fun openOverlaySettings(context: Context) = context.startActivity(container.permissionManager.createOverlaySettingsIntent())

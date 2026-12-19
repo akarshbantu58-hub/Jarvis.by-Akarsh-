@@ -144,6 +144,17 @@
             android:exported="false"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
 
+        <!-- Opt-in Permitted Notification Reader (Skips OTP/Financial alerts) -->
+        <service
+            android:name=".notifications.JarvisNotificationListenerService"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

@@ -148,4 +148,92 @@ class JarvisRobolectricTests {
         repo.updateSelectedModel("gemini-3.5-flash-lite")
         assertEquals("gemini-3.5-flash-lite", repo.selectedModel)
     }
+
+    @Test
+    fun universalAppRegistry_hasOver100AppsAllCategoriesAndProtectsFinance() {
+        val catalog = com.example.integrations.UniversalAppRegistry.catalog
+        assertTrue("Expected >= 100 apps, got ${catalog.size}", catalog.size >= 100)
+        val categoriesPresent = catalog.map { it.category }.toSet()
+        assertEquals(com.example.integrations.AppCategory.entries.toSet(), categoriesPresent)
+
+        val financeApps = catalog.filter { it.category == com.example.integrations.AppCategory.FINANCE }
+        assertTrue(financeApps.isNotEmpty())
+        assertTrue(financeApps.all { it.isFinanceRestricted })
+    }
+
+    @Test
+    fun taskMemory_recoversInterruptedTasksOnStartup() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, JarvisDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val memory = com.example.agent.TaskMemory(db.agentTaskDao(), db.agentFeedbackDao())
+            val task = com.example.agent.AgentTask(
+                taskId = "agent_restart_1",
+                description = "Organise WhatsApp messages",
+                targetApp = "WhatsApp",
+                packageName = "com.whatsapp",
+                integrationMethod = "Accessibility",
+                steps = listOf(
+                    com.example.agent.AgentStep(0, "Read notifications", com.example.agent.AgentStepKind.READ_NOTIFICATIONS),
+                    com.example.agent.AgentStep(1, "Draft replies", com.example.agent.AgentStepKind.AI_DRAFT_REPLY)
+                ),
+                currentStepIndex = 1,
+                status = com.example.agent.AgentTaskStatus.RUNNING,
+                startTime = 1000L,
+                lastActivity = 2000L
+            )
+            memory.saveTask(task)
+            val recoveredCount = memory.recoverInterruptedTasksOnStartup()
+            assertEquals(1, recoveredCount)
+            val restored = memory.getTask("agent_restart_1")
+            assertEquals(com.example.agent.AgentTaskStatus.PAUSED, restored?.status)
+            assertEquals(1, restored?.currentStepIndex)
+
+            memory.recordFeedback("agent_restart_1", "Good", "Great summary", "Keep replies concise")
+            assertTrue(memory.getLearnedPreferencesSummary().contains("Keep replies concise"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun manifest_registersNotificationListenerService() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+        val component = android.content.ComponentName(
+            context,
+            com.example.notifications.JarvisNotificationListenerService::class.java
+        )
+        val info = pm.getServiceInfo(component, 0)
+        assertEquals(
+            android.Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE,
+            info.permission
+        )
+    }
+
+    @Test
+    fun agentTaskPlanner_createsApprovalGatedPlanForWhatsAppMessages() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, JarvisDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val memory = com.example.agent.TaskMemory(db.agentTaskDao(), db.agentFeedbackDao())
+            val planner = com.example.agent.TaskPlanner(
+                workflowEngine = com.example.integrations.AppWorkflowEngine(),
+                actionEngine = com.example.integrations.UniversalActionEngine(),
+                aiRepository = com.example.ai.FirebaseAiRepository(),
+                taskMemory = memory
+            )
+            val plan = planner.createTaskPlan("Organise my WhatsApp messages and prepare replies")
+            assertEquals("WhatsApp", plan.targetApp)
+            assertTrue(plan.requiresApproval)
+            assertTrue(plan.steps.any { it.kind == com.example.agent.AgentStepKind.READ_NOTIFICATIONS })
+            assertTrue(plan.steps.any { it.kind == com.example.agent.AgentStepKind.REQUIRE_APPROVAL })
+        } finally {
+            db.close()
+        }
+    }
 }

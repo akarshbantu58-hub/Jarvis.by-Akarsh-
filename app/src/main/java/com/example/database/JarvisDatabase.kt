@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -11,9 +13,12 @@ import androidx.room.RoomDatabase
         TaskHistoryEntity::class,
         NoteEntity::class,
         ReminderEntity::class,
-        ChatMessageEntity::class
+        ChatMessageEntity::class,
+        AgentTaskEntity::class,
+        AgentFeedbackEntity::class,
+        AppConnectionEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -22,8 +27,63 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun reminderDao(): ReminderDao
     abstract fun chatMessageDao(): ChatMessageDao
+    abstract fun agentTaskDao(): AgentTaskDao
+    abstract fun agentFeedbackDao(): AgentFeedbackDao
+    abstract fun appConnectionDao(): AppConnectionDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_tasks (
+                        taskId TEXT NOT NULL PRIMARY KEY,
+                        description TEXT NOT NULL,
+                        targetApp TEXT NOT NULL,
+                        packageName TEXT NOT NULL,
+                        integrationMethod TEXT NOT NULL,
+                        planJson TEXT NOT NULL,
+                        currentStepIndex INTEGER NOT NULL,
+                        currentStepLabel TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        startTime INTEGER NOT NULL,
+                        lastActivity INTEGER NOT NULL,
+                        errorInfo TEXT,
+                        requiredPermissionsCsv TEXT NOT NULL,
+                        requiresApproval INTEGER NOT NULL,
+                        approvalPrompt TEXT,
+                        feedbackSummary TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_feedback (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        taskId TEXT NOT NULL,
+                        outcome TEXT NOT NULL,
+                        correctionNote TEXT NOT NULL,
+                        learnedPreference TEXT,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS app_connections (
+                        appId TEXT NOT NULL PRIMARY KEY,
+                        packageName TEXT NOT NULL,
+                        isConnected INTEGER NOT NULL,
+                        connectionStatus TEXT NOT NULL,
+                        lastHealthCheckAt INTEGER NOT NULL,
+                        healthMessage TEXT NOT NULL,
+                        adapterVersion TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -33,7 +93,10 @@ abstract class JarvisDatabase : RoomDatabase() {
                     context.applicationContext,
                     JarvisDatabase::class.java,
                     "jarvis_assistant_db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

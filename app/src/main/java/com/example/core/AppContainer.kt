@@ -8,6 +8,18 @@ import com.example.accessibility.AppNavigator
 import com.example.ai.AiRepository
 import com.example.ai.ChatTurn
 import com.example.ai.FirebaseAiRepository
+import com.example.agent.ActionController
+import com.example.agent.AgentTaskManager
+import com.example.agent.ApprovalManager
+import com.example.agent.CommunicationAssistant
+import com.example.agent.ProgressTracker
+import com.example.agent.ScreenReader
+import com.example.agent.TaskExecutor as AgentTaskExecutor
+import com.example.agent.TaskMemory
+import com.example.agent.TaskNotificationManager
+import com.example.agent.TaskPlanner as AgentTaskPlanner
+import com.example.agent.TaskRecoveryEngine
+import com.example.agent.TaskScheduler
 import com.example.automation.ActionRegistry
 import com.example.automation.ConfirmationManager
 import com.example.automation.MultiTaskEngine
@@ -20,6 +32,15 @@ import com.example.automation.TaskQueue
 import com.example.automation.TaskRecoveryManager
 import com.example.automation.TaskVerifier
 import com.example.database.JarvisDatabase
+import com.example.integrations.AppCapabilityRegistry
+import com.example.integrations.AppDiscoveryEngine
+import com.example.integrations.AppIntegrationManager
+import com.example.integrations.AppPermissionManager
+import com.example.integrations.AppScreenUnderstanding
+import com.example.integrations.AppWorkflowEngine
+import com.example.integrations.IntegrationHealthMonitor
+import com.example.integrations.OAuthConnectionManager
+import com.example.integrations.UniversalActionEngine
 import com.example.memory.MemoryRepository
 import com.example.notifications.JarvisNotificationManager
 import com.example.settings.SettingsRepository
@@ -96,6 +117,69 @@ class AppContainer(context: Context) {
     }
     val screenUnderstandingEngine by lazy {
         ScreenUnderstandingEngine(accessibilityController, aiRepository)
+    }
+
+    // Universal App Connectivity (105 apps across 11 categories)
+    val screenReader by lazy { ScreenReader(accessibilityController) }
+    val appDiscoveryEngine by lazy { AppDiscoveryEngine(appContext) }
+    val appCapabilityRegistry by lazy { AppCapabilityRegistry() }
+    val oauthConnectionManager by lazy { OAuthConnectionManager(appContext) }
+    val appPermissionManager by lazy { AppPermissionManager(appContext, permissionManager) }
+    val integrationHealthMonitor by lazy {
+        IntegrationHealthMonitor(appDiscoveryEngine, appPermissionManager, oauthConnectionManager)
+    }
+    val universalActionEngine by lazy { UniversalActionEngine() }
+    val appScreenUnderstanding by lazy { AppScreenUnderstanding(screenReader) }
+    val appWorkflowEngine by lazy { AppWorkflowEngine() }
+    val appIntegrationManager by lazy {
+        AppIntegrationManager(
+            discoveryEngine = appDiscoveryEngine,
+            capabilityRegistry = appCapabilityRegistry,
+            oauthManager = oauthConnectionManager,
+            permissionManager = appPermissionManager,
+            healthMonitor = integrationHealthMonitor,
+            actionEngine = universalActionEngine,
+            appScreenUnderstanding = appScreenUnderstanding,
+            workflowEngine = appWorkflowEngine,
+            connectionDao = database.appConnectionDao()
+        )
+    }
+
+    // Persistent Autonomous Agent Engine
+    val actionController by lazy { ActionController(appContext, accessibilityController, appNavigator, screenReader) }
+    val taskMemory by lazy { TaskMemory(database.agentTaskDao(), database.agentFeedbackDao()) }
+    val approvalManager by lazy { ApprovalManager() }
+    val progressTracker by lazy { ProgressTracker() }
+    val taskNotificationManager by lazy { TaskNotificationManager(appContext) }
+    val taskRecoveryEngine by lazy { TaskRecoveryEngine(actionController, screenReader) }
+    val communicationAssistant by lazy { CommunicationAssistant(aiRepository, screenReader) }
+    val agentTaskPlanner by lazy {
+        AgentTaskPlanner(appWorkflowEngine, universalActionEngine, aiRepository, taskMemory)
+    }
+    val agentTaskExecutor by lazy {
+        AgentTaskExecutor(
+            actionController = actionController,
+            screenReader = screenReader,
+            recoveryEngine = taskRecoveryEngine,
+            approvalManager = approvalManager,
+            communicationAssistant = communicationAssistant,
+            actionEngine = universalActionEngine,
+            aiRepository = aiRepository,
+            taskMemory = taskMemory,
+            notificationManager = taskNotificationManager
+        )
+    }
+    val taskScheduler by lazy { TaskScheduler(appContext) }
+    val agentTaskManager by lazy {
+        AgentTaskManager(
+            taskPlanner = agentTaskPlanner,
+            taskExecutor = agentTaskExecutor,
+            taskMemory = taskMemory,
+            progressTracker = progressTracker,
+            approvalManager = approvalManager,
+            taskScheduler = taskScheduler,
+            communicationAssistant = communicationAssistant
+        )
     }
 
     val wakeWordEngine by lazy { WakeWordEngine(appContext) }
@@ -283,6 +367,8 @@ class AppContainer(context: Context) {
             appendLine("Floating Overlay Permission: ${permissionManager.isOverlayGranted()}")
             appendLine("Default Assistant Status: ${permissionManager.isDefaultAssistant()}")
             appendLine("Active Task: ${activeTask?.let { "${it.taskId} - ${it.instruction} (${it.status})" } ?: "None"}")
+            appendLine("Autonomous Agents Active: ${progressTracker.snapshot.value.activeAgentsCount}")
+            appendLine("Universal App Catalog: ${appIntegrationManager.capabilityRegistry.getAllCapabilities().size} apps")
             appendLine("Last Error: ${_lastErrorLog.value ?: voiceCommandEngine.lastError.value ?: wakeWordEngine.lastError.value ?: "None"}")
         }
     }

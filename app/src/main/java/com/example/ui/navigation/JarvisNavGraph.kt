@@ -55,9 +55,11 @@ import com.example.ui.components.GlassNavigationBar
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.SiriEdgeGlowFrame
 import com.example.ui.screens.AccessibilitySetupScreen
+import com.example.ui.screens.AgentDashboardScreen
 import com.example.ui.screens.AppsIntegrationScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.JarvisAppConnectScreen
 import com.example.ui.screens.MemoryManagerScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OverlaySetupScreen
@@ -279,15 +281,17 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                         onOpenSettings = { navController.navigate(JarvisRoute.Settings) },
                                         onOpenPermissions = { navController.navigate(JarvisRoute.Permissions) },
                                         onOpenOverlayConfig = { navController.navigate(JarvisRoute.OverlaySetup) },
-                                        onOpenAccessibilitySetup = { navController.navigate(JarvisRoute.AccessibilitySetup) }
+                                        onOpenAccessibilitySetup = { navController.navigate(JarvisRoute.AccessibilitySetup) },
+                                        onOpenAppConnect = { navController.navigate(JarvisRoute.AppsIntegration) }
                                     )
                                 }
                                 composable<JarvisRoute.Voice> { VoiceAssistantScreen(viewModel) }
                                 composable<JarvisRoute.Chat> { ChatScreen(viewModel) }
                                 composable<JarvisRoute.Tasks> {
-                                    TaskDashboardScreen(
+                                    AgentDashboardScreen(
                                         viewModel = viewModel,
-                                        onOpenHistory = { navController.navigate(JarvisRoute.TaskHistory) }
+                                        onOpenHistory = { navController.navigate(JarvisRoute.TaskHistory) },
+                                        onOpenAppConnect = { navController.navigate(JarvisRoute.AppsIntegration) }
                                     )
                                 }
                                 composable<JarvisRoute.TaskHistory> { TaskHistoryScreen(viewModel) }
@@ -305,7 +309,7 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                 composable<JarvisRoute.Permissions> { PermissionsScreen(viewModel) }
                                 composable<JarvisRoute.AccessibilitySetup> { AccessibilitySetupScreen(viewModel) }
                                 composable<JarvisRoute.OverlaySetup> { OverlaySetupScreen(viewModel) }
-                                composable<JarvisRoute.AppsIntegration> { AppsIntegrationScreen(viewModel) }
+                                composable<JarvisRoute.AppsIntegration> { JarvisAppConnectScreen(viewModel) }
                                 composable<JarvisRoute.MemoryManager> { MemoryManagerScreen(viewModel) }
                             }
                         }

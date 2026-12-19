@@ -118,7 +118,8 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenOverlayConfig: () -> Unit,
-    onOpenAccessibilitySetup: () -> Unit
+    onOpenAccessibilitySetup: () -> Unit,
+    onOpenAppConnect: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -481,6 +482,10 @@ fun DashboardScreen(
                             }
                         )
                     }
+                    AssistChip(
+                        onClick = onOpenAppConnect,
+                        label = { Text("App Connect (105)", style = MaterialTheme.typography.labelSmall) }
+                    )
                 }
             }
 
