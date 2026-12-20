@@ -81,8 +81,29 @@ interface ReminderDao {
 
 @Dao
 interface ChatMessageDao {
-    @Query("SELECT * FROM chat_messages ORDER BY timestamp ASC LIMIT 200")
+    @Query("SELECT * FROM conversation_threads ORDER BY updatedAt DESC")
+    fun observeThreads(): Flow<List<ConversationThreadEntity>>
+
+    @Query("SELECT * FROM conversation_threads WHERE title LIKE '%' || :query || '%' ORDER BY updatedAt DESC")
+    fun searchThreads(query: String): Flow<List<ConversationThreadEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertThread(thread: ConversationThreadEntity)
+
+    @Query("DELETE FROM conversation_threads WHERE id = :threadId")
+    suspend fun deleteThread(threadId: String)
+
+    @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")
+    suspend fun deleteMessagesForThread(conversationId: String)
+
+    @Query("DELETE FROM conversation_threads")
+    suspend fun clearThreads()
+
+    @Query("SELECT * FROM chat_messages ORDER BY timestamp ASC LIMIT 300")
     fun observeMessages(): Flow<List<ChatMessageEntity>>
+
+    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY timestamp ASC LIMIT 300")
+    fun observeMessagesForThread(conversationId: String): Flow<List<ChatMessageEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: ChatMessageEntity): Long

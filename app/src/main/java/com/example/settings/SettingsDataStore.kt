@@ -57,7 +57,14 @@ data class JarvisSettings(
     val overlayOpacity: Float = 0.92f,
     val memoryEnabled: Boolean = true,
     val requireConfirmationForExternalActions: Boolean = true,
-    val manualWeatherCity: String = "Hyderabad"
+    val manualWeatherCity: String = "Hyderabad",
+    val neuralVoiceModelId: String = "vits-piper-en_GB-alan-medium",
+    val neuralVoiceRate: Float = 0.96f,
+    val neuralVoicePitch: Float = 0.98f,
+    val neuralVoiceVolume: Float = 0.95f,
+    val neuralAutoSpeakReplies: Boolean = true,
+    val neuralAllowCellular: Boolean = false,
+    val neuralCpuThreads: Int = 2
 )
 
 class SettingsRepository(private val context: Context) {
@@ -83,6 +90,13 @@ class SettingsRepository(private val context: Context) {
         val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
         val REQUIRE_CONFIRMATION = booleanPreferencesKey("require_confirmation")
         val WEATHER_CITY = stringPreferencesKey("weather_city")
+        val NEURAL_MODEL_ID = stringPreferencesKey("neural_voice_model_id")
+        val NEURAL_RATE = floatPreferencesKey("neural_voice_rate")
+        val NEURAL_PITCH = floatPreferencesKey("neural_voice_pitch")
+        val NEURAL_VOLUME = floatPreferencesKey("neural_voice_volume")
+        val NEURAL_AUTO_SPEAK = booleanPreferencesKey("neural_auto_speak")
+        val NEURAL_ALLOW_CELLULAR = booleanPreferencesKey("neural_allow_cellular")
+        val NEURAL_CPU_THREADS = intPreferencesKey("neural_cpu_threads")
     }
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map { prefs ->
@@ -107,7 +121,14 @@ class SettingsRepository(private val context: Context) {
             overlayOpacity = prefs[Keys.OVERLAY_OPACITY] ?: 0.92f,
             memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
             requireConfirmationForExternalActions = prefs[Keys.REQUIRE_CONFIRMATION] ?: true,
-            manualWeatherCity = prefs[Keys.WEATHER_CITY] ?: "Hyderabad"
+            manualWeatherCity = prefs[Keys.WEATHER_CITY] ?: "Hyderabad",
+            neuralVoiceModelId = prefs[Keys.NEURAL_MODEL_ID] ?: "vits-piper-en_GB-alan-medium",
+            neuralVoiceRate = prefs[Keys.NEURAL_RATE] ?: 0.96f,
+            neuralVoicePitch = prefs[Keys.NEURAL_PITCH] ?: 0.98f,
+            neuralVoiceVolume = prefs[Keys.NEURAL_VOLUME] ?: 0.95f,
+            neuralAutoSpeakReplies = prefs[Keys.NEURAL_AUTO_SPEAK] ?: true,
+            neuralAllowCellular = prefs[Keys.NEURAL_ALLOW_CELLULAR] ?: false,
+            neuralCpuThreads = prefs[Keys.NEURAL_CPU_THREADS] ?: 2
         )
     }
 
@@ -135,6 +156,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMemoryEnabled(enabled: Boolean) = update { it[Keys.MEMORY_ENABLED] = enabled }
     suspend fun setRequireConfirmation(require: Boolean) = update { it[Keys.REQUIRE_CONFIRMATION] = require }
     suspend fun setManualWeatherCity(city: String) = update { it[Keys.WEATHER_CITY] = city.ifBlank { "Hyderabad" } }
+    suspend fun setNeuralVoiceModelId(id: String) = update { it[Keys.NEURAL_MODEL_ID] = id }
+    suspend fun setNeuralVoiceRate(rate: Float) = update { it[Keys.NEURAL_RATE] = rate.coerceIn(0.6f, 1.5f) }
+    suspend fun setNeuralVoicePitch(pitch: Float) = update { it[Keys.NEURAL_PITCH] = pitch.coerceIn(0.82f, 1.18f) }
+    suspend fun setNeuralVoiceVolume(vol: Float) = update { it[Keys.NEURAL_VOLUME] = vol.coerceIn(0.1f, 1.0f) }
+    suspend fun setNeuralAutoSpeak(enabled: Boolean) = update { it[Keys.NEURAL_AUTO_SPEAK] = enabled }
+    suspend fun setNeuralAllowCellular(allow: Boolean) = update { it[Keys.NEURAL_ALLOW_CELLULAR] = allow }
+    suspend fun setNeuralCpuThreads(threads: Int) = update { it[Keys.NEURAL_CPU_THREADS] = threads.coerceIn(1, 4) }
 
     private suspend fun update(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.jarvisDataStore.edit(block)

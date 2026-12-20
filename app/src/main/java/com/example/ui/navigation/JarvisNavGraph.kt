@@ -64,12 +64,14 @@ import com.example.ui.screens.MemoryManagerScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OverlaySetupScreen
 import com.example.ui.screens.PermissionsScreen
+import com.example.ui.screens.PremiumChatScreen
 import com.example.ui.screens.SettingsHubScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.TaskDashboardScreen
 import com.example.ui.screens.TaskHistoryScreen
 import com.example.ui.screens.ToolsScreen
 import com.example.ui.screens.VoiceAssistantScreen
+import com.example.ui.screens.VoiceModelCenterScreen
 import kotlinx.serialization.Serializable
 
 sealed interface JarvisRoute {
@@ -87,6 +89,7 @@ sealed interface JarvisRoute {
     @Serializable data object OverlaySetup : JarvisRoute
     @Serializable data object AppsIntegration : JarvisRoute
     @Serializable data object MemoryManager : JarvisRoute
+    @Serializable data object VoiceModelCenter : JarvisRoute
 }
 
 private data class TopTabItem(
@@ -286,7 +289,13 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                     )
                                 }
                                 composable<JarvisRoute.Voice> { VoiceAssistantScreen(viewModel) }
-                                composable<JarvisRoute.Chat> { ChatScreen(viewModel) }
+                                composable<JarvisRoute.Chat> {
+                                    PremiumChatScreen(
+                                        viewModel = viewModel,
+                                        onOpenVoiceSetup = { navController.navigate(JarvisRoute.VoiceModelCenter) },
+                                        onOpenSettings = { navController.navigate(JarvisRoute.Settings) }
+                                    )
+                                }
                                 composable<JarvisRoute.Tasks> {
                                     AgentDashboardScreen(
                                         viewModel = viewModel,
@@ -303,7 +312,8 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                         onOpenMemory = { navController.navigate(JarvisRoute.MemoryManager) },
                                         onOpenApps = { navController.navigate(JarvisRoute.AppsIntegration) },
                                         onOpenAccessibility = { navController.navigate(JarvisRoute.AccessibilitySetup) },
-                                        onOpenOverlay = { navController.navigate(JarvisRoute.OverlaySetup) }
+                                        onOpenOverlay = { navController.navigate(JarvisRoute.OverlaySetup) },
+                                        onOpenVoiceSetup = { navController.navigate(JarvisRoute.VoiceModelCenter) }
                                     )
                                 }
                                 composable<JarvisRoute.Permissions> { PermissionsScreen(viewModel) }
@@ -311,6 +321,7 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                 composable<JarvisRoute.OverlaySetup> { OverlaySetupScreen(viewModel) }
                                 composable<JarvisRoute.AppsIntegration> { JarvisAppConnectScreen(viewModel) }
                                 composable<JarvisRoute.MemoryManager> { MemoryManagerScreen(viewModel) }
+                                composable<JarvisRoute.VoiceModelCenter> { VoiceModelCenterScreen(viewModel) }
                             }
                         }
                     }

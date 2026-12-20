@@ -53,9 +53,17 @@ data class ReminderEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "conversation_threads")
+data class ConversationThreadEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "chat_messages")
 data class ChatMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val conversationId: String = "default_thread",
     val role: String,
     val text: String,
     val requiresFirebaseNotice: Boolean = false,

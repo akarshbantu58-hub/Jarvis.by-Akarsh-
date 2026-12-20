@@ -216,7 +216,8 @@ fun SettingsHubScreen(
     onOpenMemory: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenAccessibility: () -> Unit,
-    onOpenOverlay: () -> Unit
+    onOpenOverlay: () -> Unit,
+    onOpenVoiceSetup: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -254,6 +255,7 @@ fun SettingsHubScreen(
                     OutlinedButton(onClick = onOpenApps) { Text("App Integrations") }
                     OutlinedButton(onClick = onOpenAccessibility) { Text("Accessibility") }
                     OutlinedButton(onClick = onOpenOverlay) { Text("Floating Orb") }
+                    OutlinedButton(onClick = onOpenVoiceSetup) { Text("Offline Voice") }
                     OutlinedButton(onClick = { viewModel.openDefaultAssistantSettings(context) }) { Text("Default Assistant") }
                 }
             }

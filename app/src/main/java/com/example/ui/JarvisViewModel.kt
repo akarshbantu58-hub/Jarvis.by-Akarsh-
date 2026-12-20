@@ -21,12 +21,18 @@ import com.example.core.LaunchableApp
 import com.example.core.PermissionStatusItem
 import com.example.database.AgentFeedbackEntity
 import com.example.database.ChatMessageEntity
+import com.example.database.ConversationThreadEntity
 import com.example.database.MemoryCategory
 import com.example.database.MemoryEntity
 import com.example.database.NoteEntity
 import com.example.database.ReminderEntity
 import com.example.database.TaskHistoryEntity
 import com.example.integrations.AppIntegrationState
+import com.example.voice.InstalledVoiceModelInfo
+import com.example.voice.VoiceDownloadProgress
+import com.example.voice.VoiceModelSpec
+import com.example.voice.VoiceModelStatus
+import com.example.voice.VoiceTelemetry
 import com.example.overlay.JarvisOverlayService
 import com.example.settings.AccentPreset
 import com.example.settings.AnimationIntensity
@@ -58,7 +64,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val streamingReply: StateFlow<String> = container.streamingReply
     val isFirebaseConnected: Boolean get() = container.aiRepository.isFirebaseConnected
     val aiStatusLabel: String get() = container.aiRepository.connectionStatusLabel
-    val isSpeaking: StateFlow<Boolean> = container.ttsEngine.isSpeaking
+    val isSpeaking: StateFlow<Boolean> = container.speechController.isSpeaking
+    val neuralAudioLevel: StateFlow<Float> = container.speechController.audioLevel
+    val neuralVoiceStatus: StateFlow<VoiceModelStatus> = container.voiceModelManager.status
+    val installedNeuralModel: StateFlow<InstalledVoiceModelInfo?> = container.voiceModelManager.installedModel
+    val neuralDownloadProgress: StateFlow<VoiceDownloadProgress?> = container.voiceModelManager.downloadProgress
+    val neuralModelError: StateFlow<String?> = container.voiceModelManager.lastError
+    val neuralVoiceTelemetry: StateFlow<VoiceTelemetry> = container.jarvisVoiceEngine.telemetry
     val availableVoices: StateFlow<List<String>> = container.ttsEngine.availableVoices
     val isVoiceListening: StateFlow<Boolean> = container.voiceCommandEngine.isListening
     val partialTranscript: StateFlow<String> = container.voiceCommandEngine.partialText
@@ -89,6 +101,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     val chatMessages: StateFlow<List<ChatMessageEntity>> = container.memoryRepository.chatMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val conversationThreads: StateFlow<List<ConversationThreadEntity>> = container.memoryRepository.conversationThreads
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeThreadId = MutableStateFlow("default_thread")
+    val activeThreadId: StateFlow<String> = _activeThreadId.asStateFlow()
+
+    val activeThreadMessages: StateFlow<List<ChatMessageEntity>> =
+        kotlinx.coroutines.flow.combine(chatMessages, _activeThreadId) { all, threadId ->
+            all.filter { it.conversationId == threadId }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val memories: StateFlow<List<MemoryEntity>> = container.memoryRepository.memories
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -177,9 +200,121 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendCommand(text: String, speakReply: Boolean = true) {
         viewModelScope.launch {
-            container.handleUserCommand(text, speakReply = speakReply)
+            container.handleUserCommand(text, speakReply = speakReply, conversationId = _activeThreadId.value)
         }
     }
+
+    fun sendCommandInActiveThread(text: String) = sendCommand(text, speakReply = settings.value.neuralAutoSpeakReplies)
+
+    fun startNewChatThread() {
+        viewModelScope.launch {
+            val newId = container.memoryRepository.createThread("New Conversation")
+            _activeThreadId.value = newId
+        }
+    }
+
+    fun selectChatThread(threadId: String) {
+        _activeThreadId.value = threadId
+    }
+
+    fun deleteChatThread(threadId: String) {
+        viewModelScope.launch {
+            container.memoryRepository.deleteThread(threadId)
+            if (_activeThreadId.value == threadId) {
+                _activeThreadId.value = "default_thread"
+            }
+        }
+    }
+
+    fun regenerateLastResponse() {
+        val lastUser = activeThreadMessages.value.lastOrNull { it.role == "USER" } ?: return
+        sendCommandInActiveThread(lastUser.text)
+    }
+
+    fun showBanner(message: String) {
+        _statusBanner.value = message
+    }
+
+    // Offline Neural Voice Center actions
+    fun refreshNeuralVoiceState() {
+        container.voiceModelManager.refreshInstalledState()
+        container.jarvisVoiceEngine.refreshRuntimeAvailability()
+    }
+
+    fun selectNeuralVoiceModel(modelId: String) {
+        viewModelScope.launch { container.settingsRepository.setNeuralVoiceModelId(modelId) }
+    }
+
+    fun importNeuralVoiceFromSaf(uri: Uri) {
+        viewModelScope.launch {
+            val res = container.voiceModelManager.importFromSafUri(uri)
+            if (res.isSuccess) {
+                val initRes = container.jarvisVoiceEngine.initialize(container.toVoiceSettings(settings.value))
+                _statusBanner.value = if (initRes.isSuccess) {
+                    "Offline neural voice installed and ready!"
+                } else {
+                    "Model imported. Note: ${initRes.exceptionOrNull()?.message}"
+                }
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.message ?: "Voice model import failed."
+            }
+        }
+    }
+
+    fun downloadNeuralVoiceModel(spec: VoiceModelSpec, allowMetered: Boolean) {
+        viewModelScope.launch {
+            val res = container.voiceModelManager.downloadAndInstallModel(spec, allowMetered)
+            if (res.isSuccess) {
+                val initRes = container.jarvisVoiceEngine.initialize(container.toVoiceSettings(settings.value))
+                _statusBanner.value = if (initRes.isSuccess) {
+                    "${spec.displayName} installed & ready offline!"
+                } else {
+                    "Model installed. Note: ${initRes.exceptionOrNull()?.message}"
+                }
+            } else {
+                val msg = res.exceptionOrNull()?.message
+                if (msg != null && !msg.contains("paused", ignoreCase = true) && !msg.contains("cancelled", ignoreCase = true)) {
+                    _statusBanner.value = msg
+                }
+            }
+        }
+    }
+
+    fun pauseNeuralVoiceDownload() = container.voiceModelManager.pauseDownload()
+    fun cancelNeuralVoiceOperation() = container.voiceModelManager.cancelActiveOperation()
+    fun isOnMeteredNetwork(): Boolean = container.voiceModelManager.isOnMeteredNetwork()
+    fun getNeuralVoiceFreeSpaceBytes(): Long = container.voiceModelManager.getAvailableFreeSpaceBytes()
+    fun getNeuralVoiceUsedSpaceBytes(): Long = container.voiceModelManager.getStorageUsedBytes()
+
+    fun deleteNeuralVoiceModel() {
+        viewModelScope.launch {
+            container.speechController.release()
+            container.voiceModelManager.deleteInstalledModel()
+            _statusBanner.value = "Offline voice model removed. AI chat remains active."
+        }
+    }
+
+    fun previewNeuralVoice() {
+        container.speechController.previewVoice(
+            settings = container.toVoiceSettings(settings.value),
+            onError = { err -> _statusBanner.value = err }
+        )
+    }
+
+    fun speakTextOffline(text: String) {
+        container.speechController.speak(
+            text = text,
+            settings = container.toVoiceSettings(settings.value),
+            onError = { err -> _statusBanner.value = err }
+        )
+    }
+
+    fun setNeuralVoiceRate(rate: Float) = viewModelScope.launch { container.settingsRepository.setNeuralVoiceRate(rate) }
+    fun setNeuralVoicePitch(pitch: Float) = viewModelScope.launch { container.settingsRepository.setNeuralVoicePitch(pitch) }
+    fun setNeuralVoiceVolume(vol: Float) = viewModelScope.launch { container.settingsRepository.setNeuralVoiceVolume(vol) }
+    fun setNeuralAutoSpeak(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setNeuralAutoSpeak(enabled) }
+    fun setNeuralAllowCellular(allow: Boolean) = viewModelScope.launch { container.settingsRepository.setNeuralAllowCellular(allow) }
+    fun setNeuralCpuThreads(threads: Int) = viewModelScope.launch { container.settingsRepository.setNeuralCpuThreads(threads) }
 
     fun startVoiceCommandCapture() {
         if (!container.permissionManager.isMicrophoneGranted()) {
@@ -208,6 +343,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopSpeaking() {
+        container.speechController.stop()
         container.ttsEngine.stop()
         container.setCoreState(JarvisCoreState.IDLE)
     }

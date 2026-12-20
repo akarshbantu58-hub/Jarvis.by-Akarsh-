@@ -2,12 +2,14 @@ package com.example.memory
 
 import com.example.database.ChatMessageDao
 import com.example.database.ChatMessageEntity
+import com.example.database.ConversationThreadEntity
 import com.example.database.MemoryCategory
 import com.example.database.MemoryDao
 import com.example.database.MemoryEntity
 import com.example.database.TaskHistoryDao
 import com.example.database.TaskHistoryEntity
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
 class MemoryRepository(
     private val memoryDao: MemoryDao,
@@ -17,6 +19,29 @@ class MemoryRepository(
     val memories: Flow<List<MemoryEntity>> = memoryDao.observeAll()
     val taskHistory: Flow<List<TaskHistoryEntity>> = taskHistoryDao.observeRecent()
     val chatMessages: Flow<List<ChatMessageEntity>> = chatMessageDao.observeMessages()
+    val conversationThreads: Flow<List<ConversationThreadEntity>> = chatMessageDao.observeThreads()
+
+    fun observeMessagesForThread(threadId: String): Flow<List<ChatMessageEntity>> =
+        chatMessageDao.observeMessagesForThread(threadId)
+
+    suspend fun createThread(title: String = "New Conversation"): String {
+        val id = "thread_${UUID.randomUUID().toString().take(8)}"
+        chatMessageDao.upsertThread(
+            ConversationThreadEntity(id = id, title = title.take(60), updatedAt = System.currentTimeMillis())
+        )
+        return id
+    }
+
+    suspend fun renameOrTouchThread(threadId: String, title: String) {
+        chatMessageDao.upsertThread(
+            ConversationThreadEntity(id = threadId, title = title.ifBlank { "Conversation" }.take(60), updatedAt = System.currentTimeMillis())
+        )
+    }
+
+    suspend fun deleteThread(threadId: String) {
+        chatMessageDao.deleteMessagesForThread(threadId)
+        chatMessageDao.deleteThread(threadId)
+    }
 
     private val sensitiveKeywords = listOf(
         "password", "passcode", "pin ", "otp", "cvv", "credit card",
@@ -79,9 +104,15 @@ class MemoryRepository(
 
     suspend fun clearTaskHistory() = taskHistoryDao.clearAll()
 
-    suspend fun addChatMessage(role: String, text: String, requiresFirebaseNotice: Boolean = false) {
+    suspend fun addChatMessage(
+        role: String,
+        text: String,
+        requiresFirebaseNotice: Boolean = false,
+        conversationId: String = "default_thread"
+    ) {
         chatMessageDao.insert(
             ChatMessageEntity(
+                conversationId = conversationId,
                 role = role,
                 text = text,
                 requiresFirebaseNotice = requiresFirebaseNotice,
@@ -90,11 +121,15 @@ class MemoryRepository(
         )
     }
 
-    suspend fun clearChatHistory() = chatMessageDao.clearAll()
+    suspend fun clearChatHistory() {
+        chatMessageDao.clearAll()
+        chatMessageDao.clearThreads()
+    }
 
     suspend fun clearAllPersonalData() {
         memoryDao.clearAll()
         taskHistoryDao.clearAll()
         chatMessageDao.clearAll()
+        chatMessageDao.clearThreads()
     }
 }

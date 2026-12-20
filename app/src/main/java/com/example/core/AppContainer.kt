@@ -49,8 +49,13 @@ import com.example.tools.NotesRepository
 import com.example.tools.RemindersRepository
 import com.example.tools.TimerController
 import com.example.tools.WeatherService
+import com.example.voice.AudioPlayer
+import com.example.voice.JarvisVoiceEngine
+import com.example.voice.SpeechController
 import com.example.voice.TextToSpeechEngine
 import com.example.voice.VoiceCommandEngine
+import com.example.voice.VoiceModelManager
+import com.example.voice.VoiceSettings
 import com.example.wakeword.WakeWordEngine
 import com.example.wakeword.WakeWordService
 import kotlinx.coroutines.delay
@@ -186,6 +191,12 @@ class AppContainer(context: Context) {
     val voiceCommandEngine by lazy { VoiceCommandEngine(appContext) }
     val ttsEngine by lazy { TextToSpeechEngine(appContext) }
 
+    // Offline Neural Voice Engine (Sherpa-ONNX Piper/VITS — zero silent fallback to system TTS)
+    val voiceModelManager by lazy { VoiceModelManager(appContext) }
+    val jarvisVoiceEngine by lazy { JarvisVoiceEngine(voiceModelManager) }
+    val audioPlayer by lazy { AudioPlayer(appContext) }
+    val speechController by lazy { SpeechController(jarvisVoiceEngine, voiceModelManager, audioPlayer) }
+
     val notesRepository by lazy { NotesRepository(database.noteDao()) }
     val remindersRepository by lazy { RemindersRepository(database.reminderDao()) }
     val timerController by lazy { TimerController(appContext) }
@@ -211,12 +222,20 @@ class AppContainer(context: Context) {
         _coreState.value = JarvisCoreState.ERROR
     }
 
-    suspend fun handleUserCommand(rawCommand: String, speakReply: Boolean = true): String {
+    suspend fun handleUserCommand(
+        rawCommand: String,
+        speakReply: Boolean = true,
+        conversationId: String = "default_thread"
+    ): String {
         val trimmed = rawCommand.trim()
         if (trimmed.isEmpty()) return "Please say or type a command."
         val settings = settingsRepository.settingsFlow.first()
         aiRepository.updateSelectedModel(settings.selectedGeminiModel)
-        memoryRepository.addChatMessage("USER", trimmed)
+        memoryRepository.renameOrTouchThread(
+            threadId = conversationId,
+            title = trimmed.take(42)
+        )
+        memoryRepository.addChatMessage("USER", trimmed, conversationId = conversationId)
         _coreState.value = JarvisCoreState.THINKING
 
         return when (val intent = taskPlanner.plan(trimmed)) {
@@ -224,20 +243,13 @@ class AppContainer(context: Context) {
                 _coreState.value = JarvisCoreState.EXECUTING
                 val planSummary = "Planned ${intent.tasks.size} autonomous task(s): " +
                     intent.tasks.joinToString(" -> ") { it.targetApp }
-                memoryRepository.addChatMessage("JARVIS", planSummary)
+                memoryRepository.addChatMessage("JARVIS", planSummary, conversationId = conversationId)
 
                 multiTaskEngine.enqueueAndRun(
                     tasks = intent.tasks,
                     onSpeakPrompt = { prompt ->
-                        if (speakReply) {
-                            _coreState.value = JarvisCoreState.SPEAKING
-                            ttsEngine.speak(
-                                text = prompt,
-                                languageCode = settings.language.code,
-                                speed = settings.ttsSpeed,
-                                volume = settings.ttsVolume,
-                                voiceName = settings.ttsVoiceName
-                            )
+                        if (speakReply && settings.neuralAutoSpeakReplies) {
+                            speakWithOfflineNeuralVoice(prompt, settings)
                         }
                     },
                     onAllFinished = { finalSummary ->
@@ -247,19 +259,12 @@ class AppContainer(context: Context) {
                         } else {
                             JarvisCoreState.IDLE
                         }
-                        if (speakReply) {
-                            ttsEngine.speak(
-                                text = finalSummary,
-                                languageCode = settings.language.code,
-                                speed = settings.ttsSpeed,
-                                volume = settings.ttsVolume,
-                                voiceName = settings.ttsVoiceName,
-                                onDone = {
-                                    if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
-                                        WakeWordService.resumeListening(appContext)
-                                    }
+                        if (speakReply && settings.neuralAutoSpeakReplies) {
+                            speakWithOfflineNeuralVoice(finalSummary, settings) {
+                                if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
+                                    WakeWordService.resumeListening(appContext)
                                 }
-                            )
+                            }
                         } else if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
                             WakeWordService.resumeListening(appContext)
                         }
@@ -269,8 +274,8 @@ class AppContainer(context: Context) {
             }
             is ParsedCommandIntent.ScreenQuery -> {
                 val aiResult = screenUnderstandingEngine.inspectAndAnalyze(intent.question)
-                memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse)
-                speakAndResume(aiResult.text, speakReply, settings)
+                memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse, conversationId = conversationId)
+                speakAndResume(aiResult.text, speakReply && settings.neuralAutoSpeakReplies, settings)
                 aiResult.text
             }
             is ParsedCommandIntent.Conversation -> {
@@ -278,7 +283,7 @@ class AppContainer(context: Context) {
                 val activeSummary = multiTaskEngine.activeTask.value?.let {
                     "${it.instruction} [${it.status.name}]"
                 }
-                val recentHistory = memoryRepository.chatMessages.first().takeLast(12).map {
+                val recentHistory = memoryRepository.chatMessages.first().filter { it.conversationId == conversationId }.takeLast(12).map {
                     ChatTurn(role = it.role, text = it.text)
                 }
                 _streamingReply.value = ""
@@ -305,16 +310,45 @@ class AppContainer(context: Context) {
                 if (aiResult.notice != null && aiResult.text.startsWith("AI Error:")) {
                     _lastErrorLog.value = aiResult.notice
                 }
-                memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse)
+                memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse, conversationId = conversationId)
                 if (aiResult.text.startsWith("AI Error:")) {
                     _coreState.value = JarvisCoreState.ERROR
                     aiResult.text
                 } else {
-                    speakAndResume(aiResult.text, speakReply, settings)
+                    speakAndResume(aiResult.text, speakReply && settings.neuralAutoSpeakReplies, settings)
                     aiResult.text
                 }
             }
         }
+    }
+
+    fun toVoiceSettings(settings: com.example.settings.JarvisSettings): VoiceSettings = VoiceSettings(
+        selectedModelId = settings.neuralVoiceModelId,
+        speakingRate = settings.neuralVoiceRate,
+        pitchFactor = settings.neuralVoicePitch,
+        volume = settings.neuralVoiceVolume,
+        cpuThreads = settings.neuralCpuThreads,
+        autoSpeakReplies = settings.neuralAutoSpeakReplies,
+        allowCellularDownload = settings.neuralAllowCellular
+    )
+
+    private fun speakWithOfflineNeuralVoice(
+        text: String,
+        settings: com.example.settings.JarvisSettings,
+        onDone: (() -> Unit)? = null
+    ) {
+        if (!speechController.isModelInstalled()) {
+            // Do NOT fall back to Android/Google/Samsung system TTS!
+            onDone?.invoke()
+            return
+        }
+        _coreState.value = JarvisCoreState.SPEAKING
+        speechController.speak(
+            text = text,
+            settings = toVoiceSettings(settings),
+            onError = { msg -> _lastErrorLog.value = msg },
+            onDone = { onDone?.invoke() }
+        )
     }
 
     private suspend fun speakAndResume(
@@ -322,21 +356,13 @@ class AppContainer(context: Context) {
         speakReply: Boolean,
         settings: com.example.settings.JarvisSettings
     ) {
-        if (speakReply) {
-            _coreState.value = JarvisCoreState.SPEAKING
-            ttsEngine.speak(
-                text = text,
-                languageCode = settings.language.code,
-                speed = settings.ttsSpeed,
-                volume = settings.ttsVolume,
-                voiceName = settings.ttsVoiceName,
-                onDone = {
-                    _coreState.value = JarvisCoreState.SUCCESS
-                    if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
-                        WakeWordService.resumeListening(appContext)
-                    }
+        if (speakReply && speechController.isModelInstalled()) {
+            speakWithOfflineNeuralVoice(text, settings) {
+                _coreState.value = JarvisCoreState.SUCCESS
+                if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
+                    WakeWordService.resumeListening(appContext)
                 }
-            )
+            }
         } else {
             _coreState.value = JarvisCoreState.SUCCESS
             delay(850L)

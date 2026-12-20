@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Test and build Android APK
+    name: Test, Lint, Verify & Build JARVIS APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -35,15 +35,13 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      # Use the Android SDK already installed on the GitHub runner.
-      # Avoid setup-android's legacy "tools" package, which no longer exists.
       - name: Configure Android SDK
         run: |
           echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
           echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
           echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      - name: Accept Android SDK licenses and install SDK 37
+      - name: Accept Android SDK licenses and install SDK 36
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
@@ -62,13 +60,52 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Run unit tests
+      - name: Ensure no large voice model is accidentally committed
+        run: |
+          FOUND=$(find app/src -type f \( -name '*.onnx' -o -name '*.tar.bz2' -o -name '*.tbz2' \) 2>/dev/null || true)
+          if [ -n "$FOUND" ]; then
+            echo "ERROR: Large neural voice model found in app/src:"
+            echo "$FOUND"
+            exit 1
+          fi
+          echo "Verified: zero bundled voice models inside app/src."
+
+      - name: Report Sherpa-ONNX AAR presence (app/libs)
+        run: |
+          mkdir -p app/libs
+          ls -lh app/libs || true
+          echo "Note: To embed native ARM64 Sherpa-ONNX inference in release APKs, place the official k2-fsa/sherpa-onnx AAR inside app/libs/ before building."
+
+      - name: Run unit & Robolectric tests
         id: unit_tests
-        continue-on-error: true
         run: gradle --no-daemon :app:testDebugUnitTest
+
+      - name: Run Android Lint
+        id: android_lint
+        continue-on-error: true
+        run: gradle --no-daemon :app:lintDebug
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
+
+      - name: Verify APK size, no bundled model & ARM64 structure
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+          test -n "$APK"
+          SIZE_MB=$(du -m "$APK" | cut -f1)
+          echo "APK Path: $APK (${SIZE_MB} MB)"
+          if unzip -l "$APK" | grep -E '\.(onnx|tar\.bz2|tbz2)$'; then
+            echo "ERROR: Initial APK must NOT contain large neural voice model files!"
+            exit 1
+          fi
+          echo "Verified: Initial APK excludes neural voice models."
+          echo "Checking native libs inside APK:"
+          unzip -l "$APK" | grep 'lib/' || echo "No native .so files bundled yet (expected until official sherpa-onnx AAR is placed in app/libs/)."
+          echo "Checking APK badging/installability metadata via aapt2:"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          if [ -n "$AAPT2" ]; then
+            "$AAPT2" dump badging "$APK" | head -n 20
+          fi
 
       - name: Upload unit test reports
         if: always()
@@ -78,6 +115,15 @@ jobs:
           path: |
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Android Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-lint-report
+          path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
           retention-days: 14
 

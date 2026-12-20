@@ -236,4 +236,157 @@ class JarvisRobolectricTests {
             db.close()
         }
     }
+
+    @Test
+    fun officialVoiceCatalog_usesVerifiedSherpaOnnxGitHubReleaseUrls() {
+        val models = com.example.voice.OfficialVoiceCatalog.all
+        assertTrue(models.size >= 2)
+        models.forEach { spec ->
+            assertTrue(
+                spec.downloadUrl.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/")
+            )
+            assertTrue(spec.archiveFileName.endsWith(".tar.bz2"))
+            assertTrue(spec.approximateSizeBytes > 10_000_000L)
+        }
+    }
+
+    @Test
+    fun voiceModelManager_freshInstallStartsNotInstalledAndPersistsAfterValidZipImportAndDeletesCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = com.example.voice.VoiceModelManager(context)
+        manager.deleteInstalledModel()
+        assertEquals(com.example.voice.VoiceModelStatus.NOT_INSTALLED, manager.status.value)
+
+        // Build valid synthetic Piper/VITS zip bundle in cacheDir
+        val zipFile = java.io.File(context.cacheDir, "test_piper_alan.zip")
+        java.util.zip.ZipOutputStream(java.io.FileOutputStream(zipFile)).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("vits-piper-en_GB-alan-medium/en_GB-alan-medium.onnx"))
+            zos.write(ByteArray(2048) { 0x42 })
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("vits-piper-en_GB-alan-medium/tokens.txt"))
+            zos.write("a 1\nb 2\n".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("vits-piper-en_GB-alan-medium/espeak-ng-data/phontab"))
+            zos.write(ByteArray(64))
+            zos.closeEntry()
+        }
+
+        try {
+            val installRes = manager.installFromLocalArchiveOrFile(
+                archiveOrFile = zipFile,
+                modelId = "vits-piper-en_GB-alan-medium",
+                displayName = "Alan (British Male)",
+                version = "test-1.0",
+                accent = "en-GB",
+                sourceMethod = "IMPORT",
+                expectedSha256 = null
+            )
+            assertTrue(installRes.isSuccess)
+            assertEquals(com.example.voice.VoiceModelStatus.READY, manager.status.value)
+            assertTrue(installRes.getOrThrow().hasEspeakDataDir)
+
+            // Simulate app restart with a fresh VoiceModelManager instance
+            val restartedManager = com.example.voice.VoiceModelManager(context)
+            assertEquals(com.example.voice.VoiceModelStatus.READY, restartedManager.status.value)
+            assertEquals("vits-piper-en_GB-alan-medium", restartedManager.installedModel.value?.modelId)
+
+            // Delete model cleanly
+            assertTrue(restartedManager.deleteInstalledModel())
+            assertEquals(com.example.voice.VoiceModelStatus.NOT_INSTALLED, restartedManager.status.value)
+        } finally {
+            zipFile.delete()
+        }
+    }
+
+    @Test
+    fun voiceModelManager_rejectsCorruptArchiveChecksumMismatchAndZipSlip() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = com.example.voice.VoiceModelManager(context)
+        manager.deleteInstalledModel()
+
+        // 1. Corrupt/missing tokens.txt zip
+        val badZip = java.io.File(context.cacheDir, "invalid_model.zip")
+        java.util.zip.ZipOutputStream(java.io.FileOutputStream(badZip)).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("README.txt"))
+            zos.write("not a voice model".toByteArray())
+            zos.closeEntry()
+        }
+
+        // 2. Zip-slip malicious path entry
+        val slipZip = java.io.File(context.cacheDir, "slip_model.zip")
+        java.util.zip.ZipOutputStream(java.io.FileOutputStream(slipZip)).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("../../evil.onnx"))
+            zos.write(ByteArray(32))
+            zos.closeEntry()
+        }
+
+        try {
+            val badRes = manager.installFromLocalArchiveOrFile(badZip, "bad", "Bad", "1", "en", "IMPORT", null)
+            assertTrue(badRes.isFailure)
+            assertEquals(com.example.voice.VoiceModelStatus.ERROR, manager.status.value)
+
+            val mismatchRes = manager.installFromLocalArchiveOrFile(badZip, "bad2", "Bad", "1", "en", "IMPORT", "0000deadbeef")
+            assertTrue(mismatchRes.isFailure)
+            assertTrue(manager.lastError.value.orEmpty().contains("Checksum", ignoreCase = true))
+
+            val slipRes = manager.installFromLocalArchiveOrFile(slipZip, "slip", "Slip", "1", "en", "IMPORT", null)
+            assertTrue(slipRes.isFailure)
+        } finally {
+            badZip.delete()
+            slipZip.delete()
+            manager.deleteInstalledModel()
+        }
+    }
+
+    @Test
+    fun speechController_splitsSentencesCleanlyAndAudioPlayerComputesRealRms() {
+        val parts = com.example.voice.SpeechController.splitIntoSentences(
+            "Good evening. Systems are nominal! Ready for your next instruction?"
+        )
+        assertEquals(3, parts.size)
+        assertEquals("Good evening.", parts[0])
+
+        val silence = com.example.voice.AudioPlayer.convertFloatToPcm16(FloatArray(64) { 0f })
+        assertEquals(0f, com.example.voice.AudioPlayer.computeNormalizedRms(silence, 0, silence.size), 0.001f)
+
+        val tone = com.example.voice.AudioPlayer.convertFloatToPcm16(FloatArray(64) { 0.5f })
+        assertTrue(com.example.voice.AudioPlayer.computeNormalizedRms(tone, 0, tone.size) > 0.5f)
+    }
+
+    @Test
+    fun memoryRepository_supportsMultipleConversationThreadsAndDeletion() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, JarvisDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = MemoryRepository(db.memoryDao(), db.taskHistoryDao(), db.chatMessageDao())
+            val t1 = repo.createThread("Science Chat")
+            val t2 = repo.createThread("Travel Plan")
+            repo.addChatMessage("USER", "Explain relativity", conversationId = t1)
+            repo.addChatMessage("USER", "Plan Tokyo trip", conversationId = t2)
+
+            assertEquals(2, repo.conversationThreads.first().size)
+            assertEquals(1, repo.observeMessagesForThread(t1).first().size)
+            assertEquals(1, repo.observeMessagesForThread(t2).first().size)
+
+            repo.deleteThread(t1)
+            assertEquals(1, repo.conversationThreads.first().size)
+            assertEquals(0, repo.observeMessagesForThread(t1).first().size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun jarvisVoiceEngine_failsHonestlyWhenModelMissingWithoutSystemTtsFallback() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = com.example.voice.VoiceModelManager(context)
+        manager.deleteInstalledModel()
+        val engine = com.example.voice.JarvisVoiceEngine(manager)
+
+        val initRes = engine.initialize(com.example.voice.VoiceSettings())
+        assertTrue(initRes.isFailure)
+        assertFalse(engine.isReady())
+    }
 }
