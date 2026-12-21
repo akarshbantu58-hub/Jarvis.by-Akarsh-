@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -269,7 +270,7 @@ fun OverlaySetupScreen(viewModel: JarvisViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Floating JARVIS Orb", style = MaterialTheme.typography.headlineMedium)
+                Text("Floating JARVIS Overlay", style = MaterialTheme.typography.headlineMedium)
                 StatusPill(label = if (overlayActive) "VISIBLE" else "HIDDEN", active = overlayActive)
             }
 
@@ -280,23 +281,54 @@ fun OverlaySetupScreen(viewModel: JarvisViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Orb Preview", style = MaterialTheme.typography.titleMedium)
+                        Text("Idle Floating Orb", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Tap orb to open compact assistant. Drag to reposition. Long-press to hide.",
+                            "Tap orb to expand the capsule. Drag to reposition. Long-press for quick settings.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     Box(
-                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(settings.overlaySizeDp.dp)
-                            .alpha(settings.overlayOpacity)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                            .alpha(settings.overlayOpacity.coerceIn(0.45f, 1f))
                     ) {
-                        Text("J", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                        com.example.overlay.IdleOrbNebulaCanvas(
+                            audioLevel = 0.2f,
+                            visualState = com.example.overlay.OverlayVisualState.IDLE,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text("Active Floating Capsule Preview", style = MaterialTheme.typography.labelLarge)
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .alpha(settings.overlayOpacity.coerceIn(0.55f, 1f))
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
+                ) {
+                    com.example.overlay.CapsuleAuroraCanvas(
+                        visualState = com.example.overlay.OverlayVisualState.LISTENING,
+                        audioLevel = 0.45f,
+                        taskProgress = 0f,
+                        compactMode = false,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("+", color = com.example.overlay.OverlayPalette.TextPrimary, style = MaterialTheme.typography.titleLarge)
+                        Text("Ask JARVIS", color = com.example.overlay.OverlayPalette.TextPrimary, style = MaterialTheme.typography.bodyLarge)
+                        Text("×", color = com.example.overlay.OverlayPalette.TextSecondary, style = MaterialTheme.typography.titleLarge)
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -306,11 +338,11 @@ fun OverlaySetupScreen(viewModel: JarvisViewModel) {
                     onValueChange = { viewModel.setOverlaySize(it.toInt()) },
                     valueRange = 48f..96f
                 )
-                Text("Orb Opacity: ${(settings.overlayOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                Text("Overlay Opacity: ${(settings.overlayOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                 Slider(
                     value = settings.overlayOpacity,
                     onValueChange = { viewModel.setOverlayOpacity(it) },
-                    valueRange = 0.35f..1.0f
+                    valueRange = 0.45f..1.0f
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -320,14 +352,28 @@ fun OverlaySetupScreen(viewModel: JarvisViewModel) {
                             .weight(1f)
                             .testTag("overlay_toggle_button")
                     ) {
-                        Text(if (overlayActive) "Hide Floating Orb" else "Show Floating Orb")
+                        Text(if (overlayActive) "Hide Overlay" else "Show Floating Orb")
                     }
-                    if (!overlayPermGranted) {
+                    if (overlayPermGranted) {
+                        OutlinedButton(
+                            onClick = {
+                                com.example.overlay.JarvisOverlayService.startOverlay(
+                                    context = context,
+                                    openPanelImmediately = true
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("overlay_open_capsule_button")
+                        ) {
+                            Text("Open Capsule")
+                        }
+                    } else {
                         OutlinedButton(
                             onClick = { viewModel.openOverlaySettings(context) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Grant Overlay Access")
+                            Text("Grant Access")
                         }
                     }
                 }

@@ -152,11 +152,14 @@ class WakeWordService : Service() {
 
     private fun handleWakeTriggered() {
         updateNotification(paused = true)
-        val wakeIntent = Intent(this, SiriInvocationActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val expandedOverlay = com.example.overlay.JarvisOverlayService.activateFromWakeWord(this)
+        if (!expandedOverlay) {
+            val wakeIntent = Intent(this, SiriInvocationActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { startActivity(wakeIntent) }
+                .onFailure { Log.w(TAG, "Could not launch Siri invocation UI: ${it.message}") }
         }
-        runCatching { startActivity(wakeIntent) }
-            .onFailure { Log.w(TAG, "Could not launch Siri invocation UI: ${it.message}") }
         _wakeEvents.tryEmit(Unit)
     }
 
