@@ -60,6 +60,7 @@ import com.example.ui.screens.AppsIntegrationScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.JarvisAppConnectScreen
+import com.example.ui.screens.JarvisConnectOAuthScreen
 import com.example.ui.screens.MemoryManagerScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OverlaySetupScreen
@@ -88,6 +89,7 @@ sealed interface JarvisRoute {
     @Serializable data object AccessibilitySetup : JarvisRoute
     @Serializable data object OverlaySetup : JarvisRoute
     @Serializable data object AppsIntegration : JarvisRoute
+    @Serializable data object OAuthAccounts : JarvisRoute
     @Serializable data object MemoryManager : JarvisRoute
     @Serializable data object VoiceModelCenter : JarvisRoute
 }
@@ -313,13 +315,20 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                         onOpenApps = { navController.navigate(JarvisRoute.AppsIntegration) },
                                         onOpenAccessibility = { navController.navigate(JarvisRoute.AccessibilitySetup) },
                                         onOpenOverlay = { navController.navigate(JarvisRoute.OverlaySetup) },
-                                        onOpenVoiceSetup = { navController.navigate(JarvisRoute.VoiceModelCenter) }
+                                        onOpenVoiceSetup = { navController.navigate(JarvisRoute.VoiceModelCenter) },
+                                        onOpenOAuth = { navController.navigate(JarvisRoute.OAuthAccounts) }
                                     )
                                 }
                                 composable<JarvisRoute.Permissions> { PermissionsScreen(viewModel) }
                                 composable<JarvisRoute.AccessibilitySetup> { AccessibilitySetupScreen(viewModel) }
                                 composable<JarvisRoute.OverlaySetup> { OverlaySetupScreen(viewModel) }
-                                composable<JarvisRoute.AppsIntegration> { JarvisAppConnectScreen(viewModel) }
+                                composable<JarvisRoute.AppsIntegration> {
+                                    JarvisAppConnectScreen(
+                                        viewModel = viewModel,
+                                        onOpenOAuth = { navController.navigate(JarvisRoute.OAuthAccounts) }
+                                    )
+                                }
+                                composable<JarvisRoute.OAuthAccounts> { JarvisConnectOAuthScreen(viewModel) }
                                 composable<JarvisRoute.MemoryManager> { MemoryManagerScreen(viewModel) }
                                 composable<JarvisRoute.VoiceModelCenter> { VoiceModelCenterScreen(viewModel) }
                             }

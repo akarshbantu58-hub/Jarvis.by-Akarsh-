@@ -42,6 +42,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleAssistantLaunchIntent(launchIntent: Intent?) {
+        if (launchIntent?.getBooleanExtra(com.example.oauth.OAuthRedirectActivity.EXTRA_OAUTH_CALLBACK_HANDLED, false) == true) {
+            val vm = ViewModelProvider(this)[JarvisViewModel::class.java]
+            vm.refreshOAuthAccounts()
+            launchIntent.removeExtra(com.example.oauth.OAuthRedirectActivity.EXTRA_OAUTH_CALLBACK_HANDLED)
+        }
         val action = launchIntent?.action ?: return
         if (action == Intent.ACTION_ASSIST ||
             action == Intent.ACTION_VOICE_COMMAND ||

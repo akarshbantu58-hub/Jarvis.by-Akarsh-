@@ -217,7 +217,8 @@ fun SettingsHubScreen(
     onOpenApps: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
-    onOpenVoiceSetup: () -> Unit = {}
+    onOpenVoiceSetup: () -> Unit = {},
+    onOpenOAuth: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -253,6 +254,7 @@ fun SettingsHubScreen(
                     OutlinedButton(onClick = onOpenPermissions) { Text("Permissions") }
                     OutlinedButton(onClick = onOpenMemory) { Text("Personal Memory") }
                     OutlinedButton(onClick = onOpenApps) { Text("App Integrations") }
+                    OutlinedButton(onClick = onOpenOAuth, modifier = Modifier.testTag("settings_open_oauth_btn")) { Text("OAuth 2.0 Accounts") }
                     OutlinedButton(onClick = onOpenAccessibility) { Text("Accessibility") }
                     OutlinedButton(onClick = onOpenOverlay) { Text("Floating Orb") }
                     OutlinedButton(onClick = onOpenVoiceSetup) { Text("Offline Voice") }

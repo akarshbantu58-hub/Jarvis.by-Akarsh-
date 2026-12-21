@@ -56,3 +56,25 @@ interface AppConnectionDao {
     @Query("DELETE FROM app_connections")
     suspend fun clearAll()
 }
+
+@Dao
+interface AccountConnectionDao {
+    @Query("SELECT * FROM account_connections ORDER BY providerId ASC")
+    fun observeAll(): Flow<List<AccountConnectionEntity>>
+
+    @Query("SELECT * FROM account_connections ORDER BY providerId ASC")
+    suspend fun getAll(): List<AccountConnectionEntity>
+
+    @Query("SELECT * FROM account_connections WHERE providerId = :providerId LIMIT 1")
+    suspend fun getByProviderId(providerId: String): AccountConnectionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AccountConnectionEntity)
+
+    @Query("DELETE FROM account_connections WHERE providerId = :providerId")
+    suspend fun deleteByProviderId(providerId: String)
+
+    @Query("DELETE FROM account_connections")
+    suspend fun clearAll()
+}
+

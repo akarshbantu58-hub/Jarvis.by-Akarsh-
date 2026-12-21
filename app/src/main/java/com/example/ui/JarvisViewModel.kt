@@ -28,6 +28,11 @@ import com.example.database.NoteEntity
 import com.example.database.ReminderEntity
 import com.example.database.TaskHistoryEntity
 import com.example.integrations.AppIntegrationState
+import com.example.oauth.AccountConnectionView
+import com.example.oauth.AgentAccessDecision
+import com.example.oauth.OAuthAgentDomain
+import com.example.oauth.OAuthDashboardMetrics
+import com.example.oauth.OAuthError
 import com.example.voice.InstalledVoiceModelInfo
 import com.example.voice.VoiceDownloadProgress
 import com.example.voice.VoiceModelSpec
@@ -99,6 +104,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     // Universal App Connectivity (105 apps)
     val appIntegrations: StateFlow<List<AppIntegrationState>> = container.appIntegrationManager.states
 
+    // Universal OAuth 2.0 Authentication System
+    val oauthConnections: StateFlow<List<AccountConnectionView>> = container.universalOAuthManager.connectionViews
+    val oauthMetrics: StateFlow<OAuthDashboardMetrics> = container.universalOAuthManager.dashboardMetrics
+    val oauthActiveProviderId: StateFlow<String?> = container.universalOAuthManager.activeProviderId
+    val oauthLastError: StateFlow<OAuthError?> = container.universalOAuthManager.lastError
+
     val chatMessages: StateFlow<List<ChatMessageEntity>> = container.memoryRepository.chatMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -165,6 +176,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         loadInstalledApps()
         container.agentTaskManager.startObserving()
         refreshAppIntegrations()
+        refreshOAuthAccounts()
 
         viewModelScope.launch {
             WakeWordService.wakeEvents.collectLatest {
@@ -487,6 +499,116 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun openNotificationListenerSettings(context: Context) {
         container.appPermissionManager.openNotificationListenerSettings()
     }
+
+    // Universal OAuth 2.0 Account Actions
+    fun refreshOAuthAccounts() {
+        viewModelScope.launch { container.universalOAuthManager.refreshDashboardState() }
+    }
+
+    fun startOAuthConnection(providerId: String, requestedScopes: List<String>? = null) {
+        viewModelScope.launch {
+            val res = container.universalOAuthManager.beginConnection(providerId, requestedScopes, launchBrowser = true)
+            if (res.isFailure) {
+                _statusBanner.value = res.exceptionOrNull()?.message ?: "Could not start OAuth sign-in."
+            } else {
+                _statusBanner.value = "Opening official provider sign-in page..."
+            }
+        }
+    }
+
+    fun cancelOAuthConnection(providerId: String? = null) {
+        viewModelScope.launch { container.universalOAuthManager.cancelPendingAuth(providerId) }
+    }
+
+    fun refreshOAuthToken(providerId: String) {
+        viewModelScope.launch {
+            val res = container.universalOAuthManager.refreshSession(providerId)
+            _statusBanner.value = if (res.isSuccess) {
+                "Session refreshed securely."
+            } else {
+                res.exceptionOrNull()?.message ?: "Refresh failed — reconnect required."
+            }
+        }
+    }
+
+    fun validateOAuthConnection(providerId: String) {
+        viewModelScope.launch {
+            val res = container.universalOAuthManager.validateConnection(providerId)
+            _statusBanner.value = if (res.isSuccess) {
+                "Connection verified."
+            } else {
+                res.exceptionOrNull()?.message ?: "Connection check failed."
+            }
+        }
+    }
+
+    fun disconnectOAuthAccount(providerId: String) {
+        viewModelScope.launch {
+            val result = container.universalOAuthManager.disconnect(providerId)
+            _statusBanner.value = if (result.remoteRevoked) {
+                "Account revoked remotely & local encrypted tokens wiped."
+            } else {
+                "Local encrypted tokens wiped & account disconnected."
+            }
+        }
+    }
+
+    fun disconnectAllOAuthAccounts() {
+        viewModelScope.launch {
+            container.universalOAuthManager.disconnectAll()
+            _statusBanner.value = "All OAuth tokens securely wiped and disconnected."
+        }
+    }
+
+    suspend fun checkOAuthAgentAccess(
+        agentDomain: OAuthAgentDomain,
+        providerId: String,
+        requiredScopes: List<String> = emptyList(),
+        isExternalWriteAction: Boolean = false
+    ): AgentAccessDecision = container.universalOAuthManager.checkAgentAccess(
+        agentDomain = agentDomain,
+        providerId = providerId,
+        requiredScopes = requiredScopes,
+        isExternalWriteAction = isExternalWriteAction
+    )
+
+    fun clearOAuthError() {
+        container.universalOAuthManager.clearLastError()
+    }
+
+    fun findOAuthProviderForApp(appId: String, packageName: String, appName: String) =
+        container.oauthProviderRegistry.findForApp(appId, packageName, appName)
+
+    fun getStoredPublicClientId(providerId: String): String {
+        val groupKey = com.example.oauth.OAuthRuntimeConfigStore.clientGroupKeyFor(providerId)
+        return container.oauthRuntimeConfigStore.getPublicClientId(groupKey)
+    }
+
+    fun getStoredBackendExchangeUrl(): String =
+        container.oauthRuntimeConfigStore.getBackendExchangeUrl()
+
+    fun savePublicOAuthConfigAndConnect(
+        providerId: String,
+        publicClientId: String,
+        backendExchangeUrl: String?
+    ): Result<Unit> {
+        val cleanedClientId = publicClientId.trim()
+        if (cleanedClientId.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter your public OAuth Client ID first (never paste a client secret or password)."))
+        }
+        if (!backendExchangeUrl.isNullOrBlank()) {
+            val urlRes = container.oauthRuntimeConfigStore.setBackendExchangeUrl(backendExchangeUrl)
+            if (urlRes.isFailure) return urlRes
+        }
+        val groupKey = com.example.oauth.OAuthRuntimeConfigStore.clientGroupKeyFor(providerId)
+        container.oauthRuntimeConfigStore.setPublicClientId(groupKey, cleanedClientId)
+        startOAuthConnection(providerId)
+        return Result.success(Unit)
+    }
+
+    fun hasBackendExchangeConfigured(): Boolean =
+        com.example.BuildConfig.OAUTH_BACKEND_EXCHANGE_URL.startsWith("https://", ignoreCase = true) ||
+            container.oauthRuntimeConfigStore.getBackendExchangeUrl().startsWith("https://", ignoreCase = true)
 
     // App launch & Registry
     fun allAppIntegrations() = container.actionRegistry.allIntegrations()

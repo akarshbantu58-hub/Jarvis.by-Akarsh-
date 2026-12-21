@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AgentTaskEntity::class,
         AgentFeedbackEntity::class,
         AppConnectionEntity::class,
-        ConversationThreadEntity::class
+        ConversationThreadEntity::class,
+        AccountConnectionEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -31,6 +32,7 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun agentTaskDao(): AgentTaskDao
     abstract fun agentFeedbackDao(): AgentFeedbackDao
     abstract fun appConnectionDao(): AppConnectionDao
+    abstract fun accountConnectionDao(): AccountConnectionDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -105,6 +107,30 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS account_connections (
+                        providerId TEXT NOT NULL PRIMARY KEY,
+                        status TEXT NOT NULL,
+                        accountLabel TEXT,
+                        accountEmail TEXT,
+                        grantedScopesCsv TEXT NOT NULL,
+                        requestedScopesCsv TEXT NOT NULL,
+                        connectedAtMs INTEGER,
+                        lastSyncAtMs INTEGER,
+                        tokenExpiresAtMs INTEGER,
+                        lastErrorCode TEXT,
+                        lastErrorMessage TEXT,
+                        recoveryInstruction TEXT,
+                        supportsRefresh INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -115,7 +141,7 @@ abstract class JarvisDatabase : RoomDatabase() {
                     JarvisDatabase::class.java,
                     "jarvis_assistant_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

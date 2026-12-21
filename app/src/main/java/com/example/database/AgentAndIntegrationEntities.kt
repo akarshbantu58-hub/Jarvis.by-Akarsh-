@@ -43,3 +43,25 @@ data class AppConnectionEntity(
     val healthMessage: String,
     val adapterVersion: String = "1.0.0"
 )
+
+/**
+ * Non-secret OAuth 2.0 connection metadata stored in Room.
+ * Access tokens, refresh tokens, and ID tokens are strictly kept inside SecureTokenManager.
+ */
+@Entity(tableName = "account_connections")
+data class AccountConnectionEntity(
+    @PrimaryKey val providerId: String,
+    val status: String,
+    val accountLabel: String?,
+    val accountEmail: String?,
+    val grantedScopesCsv: String,
+    val requestedScopesCsv: String,
+    val connectedAtMs: Long?,
+    val lastSyncAtMs: Long?,
+    val tokenExpiresAtMs: Long?,
+    val lastErrorCode: String?,
+    val lastErrorMessage: String?,
+    val recoveryInstruction: String?,
+    val supportsRefresh: Boolean
+)
+

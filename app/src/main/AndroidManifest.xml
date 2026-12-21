@@ -93,6 +93,25 @@
             android:showOnLockScreen="true"
             android:theme="@style/Theme.MyApplication" />
 
+        <!-- Verified OAuth 2.0 Redirect Callback Receiver -->
+        <activity
+            android:name=".oauth.OAuthRedirectActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="jarvisai"
+                    android:host="oauth"
+                    android:path="/callback" />
+            </intent-filter>
+        </activity>
+
         <!-- Wake-Word Microphone Foreground Service -->
         <service
             android:name=".wakeword.WakeWordService"

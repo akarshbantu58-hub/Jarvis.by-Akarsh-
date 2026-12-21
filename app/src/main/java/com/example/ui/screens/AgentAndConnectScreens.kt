@@ -652,17 +652,37 @@ private fun FeedbackCorrectionDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JarvisAppConnectScreen(
-    viewModel: JarvisViewModel
+    viewModel: JarvisViewModel,
+    onOpenOAuth: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val integrations by viewModel.appIntegrations.collectAsStateWithLifecycle()
+    val oauthViews by viewModel.oauthConnections.collectAsStateWithLifecycle()
+    val activeOAuthProviderId by viewModel.oauthActiveProviderId.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<AppCategory?>(null) }
     var inspectingItem by remember { mutableStateOf<AppIntegrationState?>(null) }
+    var connectingOAuthProviderId by remember { mutableStateOf<String?>(null) }
+    var connectingLocalApp by remember { mutableStateOf<AppIntegrationState?>(null) }
     var confirmMasterDisconnect by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (integrations.isEmpty()) viewModel.refreshAppIntegrations()
+        viewModel.refreshOAuthAccounts()
+    }
+
+    fun triggerConnectPanel(item: AppIntegrationState) {
+        inspectingItem = null
+        val matched = viewModel.findOAuthProviderForApp(
+            appId = item.profile.id,
+            packageName = item.profile.packageName,
+            appName = item.profile.appName
+        )
+        if (matched != null && matched.supportsOAuth) {
+            connectingOAuthProviderId = matched.providerId
+        } else {
+            connectingLocalApp = item
+        }
     }
 
     val filtered = remember(integrations, searchQuery, selectedCategory) {
@@ -689,6 +709,7 @@ fun JarvisAppConnectScreen(
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.masterDisconnectIntegrations()
+                    viewModel.disconnectAllOAuthAccounts()
                     confirmMasterDisconnect = false
                 }) { Text("Disconnect All", color = MaterialTheme.colorScheme.error) }
             },
@@ -698,12 +719,55 @@ fun JarvisAppConnectScreen(
         )
     }
 
+    connectingOAuthProviderId?.let { pid ->
+        val freshView = oauthViews.firstOrNull { it.config.providerId == pid }
+        if (freshView != null) {
+            ChatGptStyleOAuthPanel(
+                view = freshView,
+                isConnecting = activeOAuthProviderId == pid,
+                initialClientId = viewModel.getStoredPublicClientId(pid),
+                initialBackendUrl = viewModel.getStoredBackendExchangeUrl(),
+                hasBackendConfigured = viewModel.hasBackendExchangeConfigured(),
+                onDismiss = { connectingOAuthProviderId = null },
+                onStartOAuth = { viewModel.startOAuthConnection(pid) },
+                onSaveConfigAndStartOAuth = { clientId, backendUrl ->
+                    viewModel.savePublicOAuthConfigAndConnect(pid, clientId, backendUrl)
+                },
+                onCancelOAuth = { viewModel.cancelOAuthConnection(pid) },
+                onRefreshToken = { viewModel.refreshOAuthToken(pid) },
+                onValidate = { viewModel.validateOAuthConnection(pid) },
+                onDisconnect = { viewModel.disconnectOAuthAccount(pid) },
+                onOpenDocs = {
+                    runCatching {
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(freshView.config.documentationUrl)
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                }
+            )
+        }
+    }
+
+    connectingLocalApp?.let { localItem ->
+        val freshLocal = integrations.firstOrNull { it.profile.id == localItem.profile.id } ?: localItem
+        LocalAppConnectionPanel(
+            state = freshLocal,
+            onDismiss = { connectingLocalApp = null },
+            onConnectLocal = { viewModel.connectIntegration(freshLocal.profile.id) },
+            onDisconnectLocal = { viewModel.disconnectIntegration(freshLocal.profile.id) },
+            onOpenApp = { viewModel.launchPackage(freshLocal.profile.packageName) },
+            onOpenNotifSettings = { viewModel.openNotificationListenerSettings(context) }
+        )
+    }
+
     inspectingItem?.let { item ->
         val freshItem = integrations.firstOrNull { it.profile.id == item.profile.id } ?: item
         AppIntegrationDetailSheet(
             state = freshItem,
             onDismiss = { inspectingItem = null },
-            onConnect = { viewModel.connectIntegration(freshItem.profile.id) },
+            onConnect = { triggerConnectPanel(freshItem) },
             onDisconnect = { viewModel.disconnectIntegration(freshItem.profile.id) },
             onCheckHealth = { viewModel.checkIntegrationHealth(freshItem.profile.id) },
             onLaunch = { viewModel.launchPackage(freshItem.profile.packageName) },
@@ -748,12 +812,25 @@ fun JarvisAppConnectScreen(
                         AgentMetricCard("Connected", connectedCount.toString(), Color(0xFF34D399), Modifier.weight(1f))
                         AgentMetricCard("Protected", financeCount.toString(), Color(0xFFF59E0B), Modifier.weight(1f))
                     }
-                    if (connectedCount > 0) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(onClick = { confirmMasterDisconnect = true }) {
-                            Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenOAuth,
+                            modifier = Modifier.testTag("app_connect_open_oauth_btn")
+                        ) {
+                            Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Master Disconnect All")
+                            Text("OAuth 2.0 Accounts")
+                        }
+                        if (connectedCount > 0) {
+                            OutlinedButton(onClick = { confirmMasterDisconnect = true }) {
+                                Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Master Disconnect All")
+                            }
                         }
                     }
                 }
@@ -793,10 +870,19 @@ fun JarvisAppConnectScreen(
             }
 
             items(filtered, key = { it.profile.id }) { item ->
-                val isGoodStatus = item.status == IntegrationStatus.CONNECTED || item.status == IntegrationStatus.AVAILABLE
+                val linkedOAuth = remember(item.profile.id, oauthViews) {
+                    viewModel.findOAuthProviderForApp(item.profile.id, item.profile.packageName, item.profile.appName)
+                        ?.takeIf { it.supportsOAuth }
+                }
+                val isOAuthConnected = linkedOAuth?.let { p ->
+                    oauthViews.firstOrNull { it.config.providerId == p.providerId }?.record?.status ==
+                        com.example.oauth.OAuthConnectionStatus.CONNECTED
+                } ?: false
+                val effectiveConnected = item.isConnected || isOAuthConnected
                 GlassCard(
                     cornerRadius = 20.dp,
                     contentPadding = PaddingValues(14.dp),
+                    highlightBorder = isOAuthConnected,
                     onClick = { inspectingItem = item }
                 ) {
                     Row(
@@ -813,20 +899,39 @@ fun JarvisAppConnectScreen(
                                 }
                             }
                             Text(
-                                "${item.profile.category.displayName} • ${item.profile.primaryMethod.label}",
+                                if (linkedOAuth != null) "${item.profile.category.displayName} • OAuth 2.0"
+                                else "${item.profile.category.displayName} • ${item.profile.primaryMethod.label}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (linkedOAuth != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                if (item.isInstalled) "Installed on device" else "Not detected • ${item.profile.packageName}",
+                                when {
+                                    isOAuthConnected -> "OAuth account connected"
+                                    item.isInstalled -> "Installed on device"
+                                    else -> "Not detected • ${item.profile.packageName}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (item.isInstalled) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                color = if (isOAuthConnected || item.isInstalled) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        StatusPill(label = item.status.label, active = isGoodStatus)
+                        if (item.profile.isFinanceRestricted) {
+                            StatusPill(label = "Protected", active = false)
+                        } else {
+                            OutlinedButton(
+                                onClick = { triggerConnectPanel(item) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("app_row_connect_btn_${item.profile.id}")
+                            ) {
+                                Text(
+                                    text = if (effectiveConnected) "Connected" else "Connect",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (effectiveConnected) Color(0xFF34D399) else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                 }
             }

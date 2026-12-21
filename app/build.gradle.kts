@@ -24,6 +24,30 @@ android {
     ndk {
       abiFilters += listOf("arm64-v8a")
     }
+
+    // Optional public OAuth 2.0 Client IDs & HTTPS confidential backend proxy URLs (NO client secrets in APK!)
+    fun oauthCfg(name: String): String =
+      (System.getenv(name) ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+
+    buildConfigField("String", "OAUTH_BACKEND_EXCHANGE_URL", "\"${oauthCfg("OAUTH_BACKEND_EXCHANGE_URL")}\"")
+    buildConfigField("String", "OAUTH_BACKEND_REFRESH_URL", "\"${oauthCfg("OAUTH_BACKEND_REFRESH_URL")}\"")
+    buildConfigField("String", "OAUTH_BACKEND_REVOKE_URL", "\"${oauthCfg("OAUTH_BACKEND_REVOKE_URL")}\"")
+    buildConfigField("String", "OAUTH_GOOGLE_CLIENT_ID", "\"${oauthCfg("OAUTH_GOOGLE_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_MICROSOFT_CLIENT_ID", "\"${oauthCfg("OAUTH_MICROSOFT_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_NOTION_CLIENT_ID", "\"${oauthCfg("OAUTH_NOTION_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_TRELLO_CLIENT_ID", "\"${oauthCfg("OAUTH_TRELLO_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_ASANA_CLIENT_ID", "\"${oauthCfg("OAUTH_ASANA_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_SLACK_CLIENT_ID", "\"${oauthCfg("OAUTH_SLACK_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_DISCORD_CLIENT_ID", "\"${oauthCfg("OAUTH_DISCORD_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_GITHUB_CLIENT_ID", "\"${oauthCfg("OAUTH_GITHUB_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_GITLAB_CLIENT_ID", "\"${oauthCfg("OAUTH_GITLAB_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_CANVA_CLIENT_ID", "\"${oauthCfg("OAUTH_CANVA_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_FIGMA_CLIENT_ID", "\"${oauthCfg("OAUTH_FIGMA_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_DROPBOX_CLIENT_ID", "\"${oauthCfg("OAUTH_DROPBOX_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_SPOTIFY_CLIENT_ID", "\"${oauthCfg("OAUTH_SPOTIFY_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_REDDIT_CLIENT_ID", "\"${oauthCfg("OAUTH_REDDIT_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_LINKEDIN_CLIENT_ID", "\"${oauthCfg("OAUTH_LINKEDIN_CLIENT_ID")}\"")
+    buildConfigField("String", "OAUTH_X_CLIENT_ID", "\"${oauthCfg("OAUTH_X_CLIENT_ID")}\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

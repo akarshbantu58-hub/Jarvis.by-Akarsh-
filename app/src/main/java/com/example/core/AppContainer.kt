@@ -43,6 +43,16 @@ import com.example.integrations.OAuthConnectionManager
 import com.example.integrations.UniversalActionEngine
 import com.example.memory.MemoryRepository
 import com.example.notifications.JarvisNotificationManager
+import com.example.oauth.AccountConnectionDatabase
+import com.example.oauth.AccountDisconnectManager
+import com.example.oauth.AccountPermissionManager
+import com.example.oauth.OAuthAuthorizationController
+import com.example.oauth.OAuthCallbackHandler
+import com.example.oauth.OAuthEndpointConfig
+import com.example.oauth.OAuthProviderRegistry
+import com.example.oauth.SecureTokenManager
+import com.example.oauth.TokenRefreshManager
+import com.example.oauth.UniversalOAuthManager
 import com.example.settings.SettingsRepository
 import com.example.tools.FileAssistantTool
 import com.example.tools.NotesRepository
@@ -147,6 +157,94 @@ class AppContainer(context: Context) {
             appScreenUnderstanding = appScreenUnderstanding,
             workflowEngine = appWorkflowEngine,
             connectionDao = database.appConnectionDao()
+        )
+    }
+
+    // Universal OAuth 2.0 Authentication System
+    val oauthRuntimeConfigStore by lazy { com.example.oauth.OAuthRuntimeConfigStore(appContext) }
+    val oauthProviderRegistry by lazy {
+        fun resolveClientId(buildConfigVal: () -> String, groupKey: String): () -> String = {
+            runCatching { buildConfigVal() }.getOrDefault("").trim()
+                .ifEmpty { oauthRuntimeConfigStore.getPublicClientId(groupKey) }
+        }
+        OAuthProviderRegistry(
+            OAuthProviderRegistry.defaultProviders(
+                googleClientId = resolveClientId({ com.example.BuildConfig.OAUTH_GOOGLE_CLIENT_ID }, "google"),
+                microsoftClientId = resolveClientId({ com.example.BuildConfig.OAUTH_MICROSOFT_CLIENT_ID }, "microsoft"),
+                notionClientId = resolveClientId({ com.example.BuildConfig.OAUTH_NOTION_CLIENT_ID }, "notion"),
+                trelloClientId = resolveClientId({ com.example.BuildConfig.OAUTH_TRELLO_CLIENT_ID }, "trello"),
+                asanaClientId = resolveClientId({ com.example.BuildConfig.OAUTH_ASANA_CLIENT_ID }, "asana"),
+                slackClientId = resolveClientId({ com.example.BuildConfig.OAUTH_SLACK_CLIENT_ID }, "slack"),
+                discordClientId = resolveClientId({ com.example.BuildConfig.OAUTH_DISCORD_CLIENT_ID }, "discord"),
+                githubClientId = resolveClientId({ com.example.BuildConfig.OAUTH_GITHUB_CLIENT_ID }, "github"),
+                gitlabClientId = resolveClientId({ com.example.BuildConfig.OAUTH_GITLAB_CLIENT_ID }, "gitlab"),
+                canvaClientId = resolveClientId({ com.example.BuildConfig.OAUTH_CANVA_CLIENT_ID }, "canva"),
+                figmaClientId = resolveClientId({ com.example.BuildConfig.OAUTH_FIGMA_CLIENT_ID }, "figma"),
+                dropboxClientId = resolveClientId({ com.example.BuildConfig.OAUTH_DROPBOX_CLIENT_ID }, "dropbox"),
+                spotifyClientId = resolveClientId({ com.example.BuildConfig.OAUTH_SPOTIFY_CLIENT_ID }, "spotify"),
+                redditClientId = resolveClientId({ com.example.BuildConfig.OAUTH_REDDIT_CLIENT_ID }, "reddit"),
+                linkedinClientId = resolveClientId({ com.example.BuildConfig.OAUTH_LINKEDIN_CLIENT_ID }, "linkedin"),
+                xClientId = resolveClientId({ com.example.BuildConfig.OAUTH_X_CLIENT_ID }, "x_twitter")
+            )
+        )
+    }
+    val oauthCallbackHandler by lazy { OAuthCallbackHandler() }
+    val secureTokenManager by lazy { SecureTokenManager(appContext) }
+    val accountConnectionDatabase by lazy { AccountConnectionDatabase(database.accountConnectionDao()) }
+    val oauthAuthorizationController by lazy {
+        OAuthAuthorizationController(
+            context = appContext,
+            callbackHandler = oauthCallbackHandler,
+            endpointConfig = OAuthEndpointConfig(
+                exchangeUrlProvider = {
+                    com.example.BuildConfig.OAUTH_BACKEND_EXCHANGE_URL.trim()
+                        .ifEmpty { oauthRuntimeConfigStore.getBackendExchangeUrl() }
+                },
+                refreshUrlProvider = {
+                    com.example.BuildConfig.OAUTH_BACKEND_REFRESH_URL.trim()
+                        .ifEmpty { oauthRuntimeConfigStore.getBackendRefreshUrl() }
+                },
+                revokeUrlProvider = {
+                    com.example.BuildConfig.OAUTH_BACKEND_REVOKE_URL.trim()
+                        .ifEmpty { oauthRuntimeConfigStore.getBackendRevokeUrl() }
+                }
+            )
+        )
+    }
+    val tokenRefreshManager by lazy {
+        TokenRefreshManager(
+            registry = oauthProviderRegistry,
+            tokenManager = secureTokenManager,
+            connectionDb = accountConnectionDatabase,
+            authController = oauthAuthorizationController
+        )
+    }
+    val accountPermissionManager by lazy {
+        AccountPermissionManager(
+            registry = oauthProviderRegistry,
+            tokenManager = secureTokenManager,
+            connectionDb = accountConnectionDatabase
+        )
+    }
+    val accountDisconnectManager by lazy {
+        AccountDisconnectManager(
+            registry = oauthProviderRegistry,
+            tokenManager = secureTokenManager,
+            connectionDb = accountConnectionDatabase,
+            callbackHandler = oauthCallbackHandler,
+            authController = oauthAuthorizationController
+        )
+    }
+    val universalOAuthManager by lazy {
+        UniversalOAuthManager(
+            registry = oauthProviderRegistry,
+            authController = oauthAuthorizationController,
+            callbackHandler = oauthCallbackHandler,
+            tokenManager = secureTokenManager,
+            tokenRefreshManager = tokenRefreshManager,
+            connectionDb = accountConnectionDatabase,
+            permissionManager = accountPermissionManager,
+            disconnectManager = accountDisconnectManager
         )
     }
 
@@ -395,6 +493,8 @@ class AppContainer(context: Context) {
             appendLine("Active Task: ${activeTask?.let { "${it.taskId} - ${it.instruction} (${it.status})" } ?: "None"}")
             appendLine("Autonomous Agents Active: ${progressTracker.snapshot.value.activeAgentsCount}")
             appendLine("Universal App Catalog: ${appIntegrationManager.capabilityRegistry.getAllCapabilities().size} apps")
+            val oauthM = universalOAuthManager.dashboardMetrics.value
+            appendLine("OAuth 2.0: ${oauthM.totalConnectedAccounts} connected / ${oauthM.totalAvailableOAuthProviders} available / ${oauthM.accountsRequiringReconnection} need reconnect (${oauthM.healthLabel})")
             appendLine("Last Error: ${_lastErrorLog.value ?: voiceCommandEngine.lastError.value ?: wakeWordEngine.lastError.value ?: "None"}")
         }
     }
