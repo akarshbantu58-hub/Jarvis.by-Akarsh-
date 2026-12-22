@@ -2,30 +2,35 @@ package com.example.overlay
 
 import androidx.compose.ui.graphics.Color
 import com.example.core.JarvisCoreState
+import com.example.settings.AssistantLanguage
 import kotlin.math.roundToInt
 
 /**
- * Exact visual palette for the JARVIS floating overlay system.
- * Deep black glass paired with electric blue and cyan lower-edge illumination.
+ * Exact Gemini-inspired color palette for the JARVIS floating capsule overlay.
  */
 object OverlayPalette {
-    val Background = Color(0xFF08090D)
-    val MainSurface = Color(0xFF111318)
-    val ElectricBlue = Color(0xFF1769FF)
-    val Cyan = Color(0xFF27D8FF)
-    val Glow = Color(0xFF65BFFF)
+    val Background = Color(0xFF080B12)
+    val Capsule = Color(0xFF111722)
+    val PrimaryBlue = Color(0xFF168CFF)
+    val Cyan = Color(0xFF36D5FF)
+    val TextSecondary = Color(0xFFA9BCD6)
     val TextPrimary = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xFFB9C0CC)
 
-    val GlassTopHighlight = Color(0x28FFFFFF)
-    val GlassButtonBg = Color(0x22FFFFFF)
-    val GlassDivider = Color(0x1FFFFFFF)
+    // Backwards-compatible aliases used by setup previews
+    val MainSurface = Capsule
+    val ElectricBlue = PrimaryBlue
+    val Glow = Color(0xFF65C9FF)
+
+    val GlassTopHighlight = Color(0x30FFFFFF)
+    val GlassButtonBg = Color(0x241B2638)
+    val GlassButtonBorder = Color(0x3866B3FF)
+    val GlassDivider = Color(0x24FFFFFF)
     val ErrorAccent = Color(0xFFFF6B8A)
     val ApprovalAccent = Color(0xFFFFB547)
 }
 
 enum class OverlayMode {
-    IDLE_ORB,
+    COMPACT_CAPSULE,
     EXPANDED_CAPSULE,
     COMPACT_INPUT,
     QUICK_SETTINGS
@@ -48,10 +53,11 @@ enum class ApprovalSource {
 }
 
 data class OverlayUiState(
-    val mode: OverlayMode = OverlayMode.IDLE_ORB,
+    val mode: OverlayMode = OverlayMode.COMPACT_CAPSULE,
     val visualState: OverlayVisualState = OverlayVisualState.IDLE,
     val transcript: String = "",
     val responseText: String = "",
+    val isStreamingReply: Boolean = false,
     val typedQuery: String = "",
     val taskLabel: String = "",
     val taskProgress: Float = 0f,
@@ -60,19 +66,39 @@ data class OverlayUiState(
     val approvalActionLabel: String = "Approve",
     val approvalSource: ApprovalSource = ApprovalSource.NONE,
     val errorMessage: String? = null,
-    val audioLevel: Float = 0f,
+    val micAudioLevel: Float = 0f,
+    val ttsAudioLevel: Float = 0f,
+    val isSystemTtsSpeaking: Boolean = false,
     val isAttachmentsExpanded: Boolean = false,
     val wakeServiceRunning: Boolean = false,
     val overlayOpacity: Float = 0.96f,
     val orbSizeDp: Int = 64,
-    val isScreenAnalyzing: Boolean = false
-)
+    val isScreenAnalyzing: Boolean = false,
+    val language: AssistantLanguage = AssistantLanguage.EN_IN,
+    val statusLabel: String = "Ready"
+) {
+    /** Active real audio level from whichever real engine is active (mic or neural TTS). */
+    val activeAudioLevel: Float
+        get() = when (visualState) {
+            OverlayVisualState.LISTENING -> micAudioLevel.coerceIn(0f, 1f)
+            OverlayVisualState.SPEAKING -> ttsAudioLevel.coerceIn(0f, 1f)
+            else -> 0f
+        }
+}
 
 /**
- * Pure geometry helper for clamping overlay positions cleanly inside safe display bounds.
- * Kept Android-free so it can be unit-tested across phone and tablet portrait/landscape sizes.
+ * Pure geometry helper guaranteeing the floating capsule NEVER stretches full-width:
+ * - Compact mode: ~62% of available screen width (min 280dp, max 520dp).
+ * - Expanded mode: ~70% of available screen width (min 300dp, max 540dp).
  */
 object OverlayBoundsMath {
+    const val COMPACT_WIDTH_FRACTION = 0.62f
+    const val EXPANDED_WIDTH_FRACTION = 0.70f
+    const val COMPACT_MIN_WIDTH_DP = 280f
+    const val COMPACT_MAX_WIDTH_DP = 520f
+    const val EXPANDED_MIN_WIDTH_DP = 300f
+    const val EXPANDED_MAX_WIDTH_DP = 540f
+
     data class SafeArea(
         val screenWidthPx: Int,
         val screenHeightPx: Int,
@@ -84,23 +110,46 @@ object OverlayBoundsMath {
 
     data class IntOffsetPair(val x: Int, val y: Int)
 
-    fun clampOrbPosition(
-        desiredXFromEnd: Int,
-        desiredYFromBottom: Int,
-        orbWindowSizePx: Int,
+    fun computeCompactCapsuleWidthPx(
         safeArea: SafeArea,
-        edgeMarginPx: Int
-    ): IntOffsetPair {
-        val minX = safeArea.rightInsetPx + edgeMarginPx
-        val maxX = (safeArea.screenWidthPx - safeArea.leftInsetPx - orbWindowSizePx - edgeMarginPx)
-            .coerceAtLeast(minX)
-        val minY = safeArea.bottomInsetPx + edgeMarginPx
-        val maxY = (safeArea.screenHeightPx - safeArea.topInsetPx - orbWindowSizePx - edgeMarginPx)
-            .coerceAtLeast(minY)
-        return IntOffsetPair(
-            x = desiredXFromEnd.coerceIn(minX, maxX),
-            y = desiredYFromBottom.coerceIn(minY, maxY)
-        )
+        density: Float,
+        edgeMarginDp: Float = 12f
+    ): Int {
+        val availableWidthPx = (safeArea.screenWidthPx - safeArea.leftInsetPx - safeArea.rightInsetPx -
+            (edgeMarginDp * 2f * density).roundToInt()).coerceAtLeast(1)
+        val targetPx = (availableWidthPx * COMPACT_WIDTH_FRACTION).roundToInt()
+        val minPx = (COMPACT_MIN_WIDTH_DP * density).roundToInt()
+        val maxPx = (COMPACT_MAX_WIDTH_DP * density).roundToInt()
+        return targetPx.coerceIn(minPx, maxPx).coerceAtMost(availableWidthPx)
+    }
+
+    fun computeExpandedCapsuleWidthPx(
+        safeArea: SafeArea,
+        density: Float,
+        edgeMarginDp: Float = 12f
+    ): Int {
+        val availableWidthPx = (safeArea.screenWidthPx - safeArea.leftInsetPx - safeArea.rightInsetPx -
+            (edgeMarginDp * 2f * density).roundToInt()).coerceAtLeast(1)
+        val targetPx = (availableWidthPx * EXPANDED_WIDTH_FRACTION).roundToInt()
+        val minPx = (EXPANDED_MIN_WIDTH_DP * density).roundToInt()
+        val maxPx = (EXPANDED_MAX_WIDTH_DP * density).roundToInt()
+        return targetPx.coerceIn(minPx, maxPx).coerceAtMost(availableWidthPx)
+    }
+
+    fun computeCapsuleWidthPx(
+        safeArea: SafeArea,
+        density: Float,
+        mode: OverlayMode = OverlayMode.COMPACT_CAPSULE
+    ): Int = when (mode) {
+        OverlayMode.COMPACT_CAPSULE -> computeCompactCapsuleWidthPx(safeArea, density)
+        OverlayMode.EXPANDED_CAPSULE, OverlayMode.COMPACT_INPUT -> computeExpandedCapsuleWidthPx(safeArea, density)
+        OverlayMode.QUICK_SETTINGS -> {
+            val availableWidthPx = (safeArea.screenWidthPx - safeArea.leftInsetPx - safeArea.rightInsetPx -
+                (24f * density).roundToInt()).coerceAtLeast(1)
+            val maxPx = (360f * density).roundToInt()
+            val minPx = (280f * density).roundToInt()
+            (availableWidthPx * 0.65f).roundToInt().coerceIn(minPx, maxPx).coerceAtMost(availableWidthPx)
+        }
     }
 
     fun clampCapsuleOffset(
@@ -123,19 +172,6 @@ object OverlayBoundsMath {
         )
     }
 
-    fun computeCapsuleWidthPx(
-        safeArea: SafeArea,
-        density: Float,
-        horizontalMarginDp: Float = 14f,
-        maxTabletWidthDp: Float = 560f
-    ): Int {
-        val marginPx = (horizontalMarginDp * density).roundToInt()
-        val availablePx = (safeArea.screenWidthPx - safeArea.leftInsetPx - safeArea.rightInsetPx - marginPx * 2)
-            .coerceAtLeast((240f * density).roundToInt())
-        val maxPx = (maxTabletWidthDp * density).roundToInt()
-        return minOf(availablePx, maxPx)
-    }
-
     fun mapVisualState(
         coreState: JarvisCoreState,
         isListening: Boolean,
@@ -151,5 +187,27 @@ object OverlayBoundsMath {
         hasActiveTask || coreState == JarvisCoreState.EXECUTING -> OverlayVisualState.EXECUTING
         hasError || coreState == JarvisCoreState.ERROR -> OverlayVisualState.ERROR
         else -> OverlayVisualState.IDLE
+    }
+
+    fun statusLabelFor(state: OverlayVisualState): String = when (state) {
+        OverlayVisualState.IDLE -> "Ready"
+        OverlayVisualState.LISTENING -> "Listening..."
+        OverlayVisualState.THINKING -> "Thinking..."
+        OverlayVisualState.SPEAKING -> "Speaking..."
+        OverlayVisualState.EXECUTING -> "Executing..."
+        OverlayVisualState.WAITING_APPROVAL -> "Approval needed"
+        OverlayVisualState.ERROR -> "Request failed"
+    }
+
+    fun shortLanguageTag(lang: AssistantLanguage): String = when (lang) {
+        AssistantLanguage.EN_IN, AssistantLanguage.EN_US -> "EN"
+        AssistantLanguage.HI_IN -> "हिं"
+        AssistantLanguage.TE_IN -> "తె"
+    }
+
+    fun nextLanguage(current: AssistantLanguage): AssistantLanguage = when (current) {
+        AssistantLanguage.EN_IN, AssistantLanguage.EN_US -> AssistantLanguage.TE_IN
+        AssistantLanguage.TE_IN -> AssistantLanguage.HI_IN
+        AssistantLanguage.HI_IN -> AssistantLanguage.EN_IN
     }
 }

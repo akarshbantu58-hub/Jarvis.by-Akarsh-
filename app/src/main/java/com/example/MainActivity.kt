@@ -47,6 +47,11 @@ class MainActivity : ComponentActivity() {
             vm.refreshOAuthAccounts()
             launchIntent.removeExtra(com.example.oauth.OAuthRedirectActivity.EXTRA_OAUTH_CALLBACK_HANDLED)
         }
+        if (launchIntent?.getBooleanExtra(com.example.overlay.JarvisOverlayService.EXTRA_OPEN_CHAT, false) == true) {
+            val vm = ViewModelProvider(this)[JarvisViewModel::class.java]
+            vm.requestOpenChat()
+            launchIntent.removeExtra(com.example.overlay.JarvisOverlayService.EXTRA_OPEN_CHAT)
+        }
         val action = launchIntent?.action ?: return
         if (action == Intent.ACTION_ASSIST ||
             action == Intent.ACTION_VOICE_COMMAND ||

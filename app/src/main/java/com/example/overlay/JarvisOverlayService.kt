@@ -41,9 +41,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Native Android system overlay service rendering the Gemini-style deep black
- * floating orb and glowing electric-blue/cyan horizontal capsule using Jetpack Compose
- * directly inside WindowManager (TYPE_APPLICATION_OVERLAY).
+ * Native Android WindowManager system overlay (TYPE_APPLICATION_OVERLAY) hosting the
+ * compact (~62% width, max 520dp) and expanded (~70% width, max 540dp) Gemini-inspired
+ * floating JARVIS capsule. Never occupies full screen or MATCH_PARENT width.
  */
 class JarvisOverlayService : Service() {
 
@@ -53,6 +53,7 @@ class JarvisOverlayService : Service() {
         const val ACTION_HIDE = "com.example.overlay.HIDE"
         const val ACTION_OPEN_PANEL = "com.example.overlay.OPEN_PANEL"
         const val ACTION_WAKE_ACTIVATE = "com.example.overlay.WAKE_ACTIVATE"
+        const val EXTRA_OPEN_CHAT = "com.example.EXTRA_OPEN_CHAT"
 
         private val _isOverlayActive = MutableStateFlow(false)
         val isOverlayActive: StateFlow<Boolean> = _isOverlayActive.asStateFlow()
@@ -62,12 +63,7 @@ class JarvisOverlayService : Service() {
             val intent = Intent(context, JarvisOverlayService::class.java).apply {
                 action = if (openPanelImmediately) ACTION_OPEN_PANEL else ACTION_SHOW
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-            return true
+            return launchForegroundService(context, intent)
         }
 
         fun activateFromWakeWord(context: Context): Boolean {
@@ -75,6 +71,17 @@ class JarvisOverlayService : Service() {
             val intent = Intent(context, JarvisOverlayService::class.java).apply {
                 action = ACTION_WAKE_ACTIVATE
             }
+            return launchForegroundService(context, intent)
+        }
+
+        fun stopOverlay(context: Context) {
+            val intent = Intent(context, JarvisOverlayService::class.java).apply {
+                action = ACTION_HIDE
+            }
+            runCatching { context.startService(intent) }
+        }
+
+        private fun launchForegroundService(context: Context, intent: Intent): Boolean {
             return runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
@@ -83,16 +90,9 @@ class JarvisOverlayService : Service() {
                 }
                 true
             }.getOrElse {
-                Log.w(TAG, "Failed to expand overlay from wake word: ${it.message}")
+                Log.w(TAG, "Failed to start overlay service: ${it.message}")
                 false
             }
-        }
-
-        fun stopOverlay(context: Context) {
-            val intent = Intent(context, JarvisOverlayService::class.java).apply {
-                action = ACTION_HIDE
-            }
-            runCatching { context.startService(intent) }
         }
     }
 
@@ -106,11 +106,10 @@ class JarvisOverlayService : Service() {
     private var activeActionJob: Job? = null
 
     private val _uiState = MutableStateFlow(OverlayUiState())
-    private var orbOffsetXFromEndPx = 0
-    private var orbOffsetYFromBottomPx = 0
     private var capsuleOffsetXFromCenterPx = 0
     private var capsuleOffsetYFromBottomPx = 0
     private var positionInitialized = false
+    private var lastSubmittedCommand: String = ""
 
     private val app: JarvisApplication
         get() = application as JarvisApplication
@@ -144,19 +143,16 @@ class JarvisOverlayService : Service() {
             _uiState.update {
                 it.copy(
                     orbSizeDp = settings.overlaySizeDp.coerceIn(48, 96),
-                    overlayOpacity = settings.overlayOpacity.coerceIn(0.45f, 1.0f),
-                    wakeServiceRunning = WakeWordService.serviceRunning.value
+                    overlayOpacity = settings.overlayOpacity.coerceIn(0.60f, 1.0f),
+                    wakeServiceRunning = WakeWordService.serviceRunning.value,
+                    language = settings.language
                 )
             }
             ensureOverlayAttached()
             when (action) {
-                ACTION_OPEN_PANEL -> expandToCapsule(startListeningImmediately = false)
-                ACTION_WAKE_ACTIVATE -> expandToCapsule(startListeningImmediately = true)
-                else -> {
-                    if (_uiState.value.mode == OverlayMode.IDLE_ORB) {
-                        applyWindowLayoutForMode(OverlayMode.IDLE_ORB)
-                    }
-                }
+                ACTION_OPEN_PANEL -> expandToMode(startListeningImmediately = false)
+                ACTION_WAKE_ACTIVATE -> expandToMode(startListeningImmediately = true)
+                else -> applyWindowLayoutForMode(_uiState.value.mode)
             }
         }
         return START_STICKY
@@ -188,23 +184,20 @@ class JarvisOverlayService : Service() {
         lifecycleOwner = owner
         val density = resources.displayMetrics.density
         if (!positionInitialized) {
-            orbOffsetXFromEndPx = (16 * density).roundToInt()
-            orbOffsetYFromBottomPx = (92 * density).roundToInt()
             capsuleOffsetXFromCenterPx = 0
-            capsuleOffsetYFromBottomPx = (24 * density).roundToInt()
+            capsuleOffsetYFromBottomPx = (22 * density).roundToInt()
             positionInitialized = true
         }
 
-        val initialParams = buildWindowLayoutParams(OverlayMode.IDLE_ORB)
+        val initialParams = buildWindowLayoutParams(OverlayMode.COMPACT_CAPSULE)
         currentParams = initialParams
 
         val callbacks = OverlayCallbacks(
-            onOrbTap = { expandToCapsule(startListeningImmediately = false) },
-            onOrbLongPress = { openQuickSettings() },
-            onOrbDragDelta = { dx, dy -> dragOrbBy(dx, dy) },
-            onCapsuleDragDelta = { dx, dy -> dragCapsuleBy(dx, dy) },
+            onDragDelta = { dx, dy -> dragCapsuleBy(dx, dy) },
             onMicTap = { handleMicTap() },
-            onCloseCapsule = { collapseToIdleOrb() },
+            onCloseOverlay = { closeOverlayCleanly() },
+            onMinimizeToCompact = { minimizeToCompact() },
+            onExpandMode = { expandToMode(startListeningImmediately = false) },
             onToggleAttachments = {
                 _uiState.update { it.copy(isAttachmentsExpanded = !it.isAttachmentsExpanded) }
             },
@@ -212,14 +205,22 @@ class JarvisOverlayService : Service() {
             onEnterInputMode = { enterInputMode() },
             onTypedQueryChange = { q -> _uiState.update { it.copy(typedQuery = q) } },
             onSubmitQuery = { query -> submitTextCommand(query) },
+            onRetryLast = {
+                if (lastSubmittedCommand.isNotBlank()) {
+                    executeCommand(lastSubmittedCommand)
+                } else {
+                    expandToMode(startListeningImmediately = true)
+                }
+            },
             onQuickCommand = { cmd -> submitQuickCommand(cmd) },
+            onCycleLanguage = { cycleLanguage() },
             onApprove = { resolveApproval(approved = true) },
             onCancelApproval = { resolveApproval(approved = false) },
             onToggleWakeService = { toggleWakeService() },
             onOpenFullHud = { openFullScreenHud() },
-            onOpenMainApp = { openMainApp() },
-            onHideOverlay = { stopOverlay(this) },
-            onCloseQuickSettings = { collapseToIdleOrb() }
+            onOpenConversation = { openFullConversation() },
+            onOpenQuickSettings = { openQuickSettings() },
+            onCloseQuickSettings = { minimizeToCompact() }
         )
 
         val composeView = ComposeView(this).apply {
@@ -251,12 +252,8 @@ class JarvisOverlayService : Service() {
         stateObserverJob?.cancel()
         val container = app.container
         stateObserverJob = serviceScope.launch {
-            launch {
-                container.coreState.collectLatest { refreshVisualState() }
-            }
-            launch {
-                container.voiceCommandEngine.isListening.collectLatest { refreshVisualState() }
-            }
+            launch { container.coreState.collectLatest { refreshVisualState() } }
+            launch { container.voiceCommandEngine.isListening.collectLatest { refreshVisualState() } }
             launch {
                 container.voiceCommandEngine.partialText.collectLatest { partial ->
                     if (partial.isNotBlank() || container.voiceCommandEngine.isListening.value) {
@@ -266,26 +263,21 @@ class JarvisOverlayService : Service() {
             }
             launch {
                 container.voiceCommandEngine.rmsLevel.collectLatest { rms ->
-                    if (container.voiceCommandEngine.isListening.value) {
-                        _uiState.update { it.copy(audioLevel = rms) }
-                    }
-                }
-            }
-            launch {
-                container.wakeWordEngine.audioLevel.collectLatest { lvl ->
-                    if (!container.voiceCommandEngine.isListening.value && !container.speechController.isSpeaking.value) {
-                        _uiState.update { it.copy(audioLevel = lvl) }
-                    }
+                    _uiState.update { it.copy(micAudioLevel = rms.coerceIn(0f, 1f)) }
                 }
             }
             launch {
                 container.speechController.isSpeaking.collectLatest { refreshVisualState() }
             }
             launch {
+                container.ttsEngine.isSpeaking.collectLatest { sysSpeaking ->
+                    _uiState.update { it.copy(isSystemTtsSpeaking = sysSpeaking) }
+                    refreshVisualState()
+                }
+            }
+            launch {
                 container.speechController.audioLevel.collectLatest { lvl ->
-                    if (container.speechController.isSpeaking.value) {
-                        _uiState.update { it.copy(audioLevel = lvl) }
-                    }
+                    _uiState.update { it.copy(ttsAudioLevel = lvl.coerceIn(0f, 1f)) }
                 }
             }
             launch {
@@ -298,29 +290,35 @@ class JarvisOverlayService : Service() {
             launch {
                 container.streamingReply.collectLatest { partialReply ->
                     if (partialReply.isNotBlank()) {
-                        _uiState.update { it.copy(responseText = partialReply) }
+                        _uiState.update {
+                            it.copy(
+                                responseText = partialReply,
+                                isStreamingReply = true
+                            )
+                        }
+                        if (_uiState.value.mode == OverlayMode.COMPACT_CAPSULE) {
+                            expandToMode(startListeningImmediately = false)
+                        }
+                    } else {
+                        _uiState.update { it.copy(isStreamingReply = false) }
                     }
                 }
             }
-            launch {
-                container.multiTaskEngine.activeTask.collectLatest { refreshVisualState() }
-            }
-            launch {
-                container.agentTaskManager.progressSnapshot.collectLatest { refreshVisualState() }
-            }
+            launch { container.multiTaskEngine.activeTask.collectLatest { refreshVisualState() } }
+            launch { container.agentTaskManager.progressSnapshot.collectLatest { refreshVisualState() } }
             launch {
                 container.confirmationManager.pendingRequest.collectLatest { req ->
                     refreshVisualState()
-                    if (req != null && _uiState.value.mode == OverlayMode.IDLE_ORB) {
-                        expandToCapsule(startListeningImmediately = false)
+                    if (req != null && _uiState.value.mode == OverlayMode.COMPACT_CAPSULE) {
+                        expandToMode(startListeningImmediately = false)
                     }
                 }
             }
             launch {
                 container.approvalManager.pendingApproval.collectLatest { req ->
                     refreshVisualState()
-                    if (req != null && _uiState.value.mode == OverlayMode.IDLE_ORB) {
-                        expandToCapsule(startListeningImmediately = false)
+                    if (req != null && _uiState.value.mode == OverlayMode.COMPACT_CAPSULE) {
+                        expandToMode(startListeningImmediately = false)
                     }
                 }
             }
@@ -331,16 +329,12 @@ class JarvisOverlayService : Service() {
             }
             launch {
                 container.settingsRepository.settingsFlow.collectLatest { settings ->
-                    val newOrbSize = settings.overlaySizeDp.coerceIn(48, 96)
-                    val changedSize = newOrbSize != _uiState.value.orbSizeDp
                     _uiState.update {
                         it.copy(
-                            orbSizeDp = newOrbSize,
-                            overlayOpacity = settings.overlayOpacity.coerceIn(0.45f, 1.0f)
+                            orbSizeDp = settings.overlaySizeDp.coerceIn(48, 96),
+                            overlayOpacity = settings.overlayOpacity.coerceIn(0.60f, 1.0f),
+                            language = settings.language
                         )
-                    }
-                    if (changedSize && _uiState.value.mode == OverlayMode.IDLE_ORB) {
-                        applyWindowLayoutForMode(OverlayMode.IDLE_ORB)
                     }
                 }
             }
@@ -354,7 +348,7 @@ class JarvisOverlayService : Service() {
         val legacyTask = c.multiTaskEngine.activeTask.value
         val agentSnapshot = c.agentTaskManager.progressSnapshot.value
         val isListening = c.voiceCommandEngine.isListening.value
-        val isSpeaking = c.speechController.isSpeaking.value
+        val isSpeaking = c.speechController.isSpeaking.value || c.ttsEngine.isSpeaking.value
         val core = c.coreState.value
 
         val hasApproval = legacyApproval != null || agentApproval != null
@@ -407,6 +401,7 @@ class JarvisOverlayService : Service() {
         _uiState.update { current ->
             current.copy(
                 visualState = mapped,
+                statusLabel = OverlayBoundsMath.statusLabelFor(mapped),
                 taskLabel = taskLabel,
                 taskProgress = taskProgress,
                 approvalSource = approvalSource,
@@ -422,7 +417,8 @@ class JarvisOverlayService : Service() {
         }
     }
 
-    private fun expandToCapsule(startListeningImmediately: Boolean) {
+    private fun expandToMode(startListeningImmediately: Boolean) {
+        hideSoftKeyboard()
         _uiState.update {
             it.copy(
                 mode = OverlayMode.EXPANDED_CAPSULE,
@@ -456,6 +452,7 @@ class JarvisOverlayService : Service() {
     }
 
     private fun openQuickSettings() {
+        hideSoftKeyboard()
         _uiState.update {
             it.copy(
                 mode = OverlayMode.QUICK_SETTINGS,
@@ -465,22 +462,40 @@ class JarvisOverlayService : Service() {
         applyWindowLayoutForMode(OverlayMode.QUICK_SETTINGS)
     }
 
-    private fun collapseToIdleOrb() {
+    private fun minimizeToCompact() {
         hideSoftKeyboard()
         app.container.voiceCommandEngine.stopListening()
         app.container.speechController.stop()
         app.container.ttsEngine.stop()
         _uiState.update {
             it.copy(
-                mode = OverlayMode.IDLE_ORB,
+                mode = OverlayMode.COMPACT_CAPSULE,
                 isAttachmentsExpanded = false,
                 typedQuery = "",
                 transcript = "",
+                responseText = "",
                 errorMessage = null,
-                audioLevel = 0f
+                micAudioLevel = 0f,
+                ttsAudioLevel = 0f
             )
         }
-        applyWindowLayoutForMode(OverlayMode.IDLE_ORB)
+        applyWindowLayoutForMode(OverlayMode.COMPACT_CAPSULE)
+        resumeWakeWordIfEnabled()
+    }
+
+    private fun closeOverlayCleanly() {
+        // Hide overlay without stopping unrelated background tasks such as WakeWordService
+        hideSoftKeyboard()
+        app.container.voiceCommandEngine.stopListening()
+        app.container.speechController.stop()
+        app.container.ttsEngine.stop()
+        resumeWakeWordIfEnabled()
+        teardownOverlay()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun resumeWakeWordIfEnabled() {
         serviceScope.launch {
             val settings = app.container.settingsRepository.settingsFlow.first()
             if (settings.wakeWordEnabled && app.container.permissionManager.isMicrophoneGranted()) {
@@ -492,7 +507,7 @@ class JarvisOverlayService : Service() {
     private fun handleMicTap() {
         val c = app.container
         when {
-            c.speechController.isSpeaking.value -> {
+            c.speechController.isSpeaking.value || c.ttsEngine.isSpeaking.value -> {
                 c.speechController.stop()
                 c.ttsEngine.stop()
                 return
@@ -502,12 +517,7 @@ class JarvisOverlayService : Service() {
                 return
             }
             else -> {
-                if (_uiState.value.mode == OverlayMode.COMPACT_INPUT) {
-                    hideSoftKeyboard()
-                    _uiState.update { it.copy(mode = OverlayMode.EXPANDED_CAPSULE) }
-                    applyWindowLayoutForMode(OverlayMode.EXPANDED_CAPSULE)
-                }
-                startVoiceListening()
+                expandToMode(startListeningImmediately = true)
             }
         }
     }
@@ -518,7 +528,8 @@ class JarvisOverlayService : Service() {
                 transcript = "",
                 responseText = "",
                 errorMessage = null,
-                isAttachmentsExpanded = false
+                isAttachmentsExpanded = false,
+                statusLabel = "Listening..."
             )
         }
         app.container.setCoreState(JarvisCoreState.LISTENING)
@@ -534,13 +545,14 @@ class JarvisOverlayService : Service() {
                     _uiState.update {
                         it.copy(
                             visualState = OverlayVisualState.ERROR,
+                            statusLabel = "Request failed",
                             errorMessage = err,
-                            audioLevel = 0f
+                            micAudioLevel = 0f
                         )
                     }
                     app.container.setCoreState(JarvisCoreState.IDLE)
                     serviceScope.launch {
-                        delay(2600L)
+                        delay(3200L)
                         if (_uiState.value.errorMessage == err) {
                             _uiState.update { it.copy(errorMessage = null) }
                             refreshVisualState()
@@ -583,17 +595,42 @@ class JarvisOverlayService : Service() {
     }
 
     private fun executeCommand(command: String) {
+        lastSubmittedCommand = command
         activeActionJob?.cancel()
         activeActionJob = serviceScope.launch {
-            _uiState.update { it.copy(errorMessage = null) }
+            _uiState.update {
+                it.copy(
+                    errorMessage = null,
+                    visualState = OverlayVisualState.THINKING,
+                    statusLabel = "Thinking..."
+                )
+            }
             val reply = runCatching {
                 app.container.handleUserCommand(command, speakReply = true)
             }.getOrElse { err ->
-                val msg = err.localizedMessage ?: "Command failed."
-                _uiState.update { it.copy(errorMessage = msg, visualState = OverlayVisualState.ERROR) }
+                val msg = err.localizedMessage ?: "AI connection failed. Please try again."
+                _uiState.update {
+                    it.copy(
+                        errorMessage = msg,
+                        visualState = OverlayVisualState.ERROR,
+                        statusLabel = "Request failed"
+                    )
+                }
+                app.container.setCoreState(JarvisCoreState.IDLE)
                 return@launch
             }
-            _uiState.update { it.copy(responseText = reply) }
+            if (reply.startsWith("AI Error:", ignoreCase = true)) {
+                _uiState.update {
+                    it.copy(
+                        responseText = "",
+                        errorMessage = reply.removePrefix("AI Error:").trim(),
+                        visualState = OverlayVisualState.ERROR,
+                        statusLabel = "Request failed"
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(responseText = reply) }
+            }
             refreshVisualState()
         }
     }
@@ -605,7 +642,8 @@ class JarvisOverlayService : Service() {
                 mode = OverlayMode.EXPANDED_CAPSULE,
                 isAttachmentsExpanded = false,
                 isScreenAnalyzing = true,
-                errorMessage = null
+                errorMessage = null,
+                statusLabel = "Thinking..."
             )
         }
         applyWindowLayoutForMode(OverlayMode.EXPANDED_CAPSULE)
@@ -631,11 +669,20 @@ class JarvisOverlayService : Service() {
                     it.copy(
                         isScreenAnalyzing = false,
                         errorMessage = err.localizedMessage ?: "Could not inspect screen.",
-                        visualState = OverlayVisualState.ERROR
+                        visualState = OverlayVisualState.ERROR,
+                        statusLabel = "Request failed"
                     )
                 }
                 app.container.setCoreState(JarvisCoreState.IDLE)
             }
+        }
+    }
+
+    private fun cycleLanguage() {
+        val next = OverlayBoundsMath.nextLanguage(_uiState.value.language)
+        _uiState.update { it.copy(language = next) }
+        serviceScope.launch {
+            app.container.settingsRepository.setLanguage(next)
         }
     }
 
@@ -654,7 +701,7 @@ class JarvisOverlayService : Service() {
         } else {
             WakeWordService.startService(this)
         }
-        collapseToIdleOrb()
+        minimizeToCompact()
     }
 
     private fun openFullScreenHud() {
@@ -663,38 +710,17 @@ class JarvisOverlayService : Service() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             })
         }
-        collapseToIdleOrb()
+        minimizeToCompact()
     }
 
-    private fun openMainApp() {
+    private fun openFullConversation() {
         runCatching {
             startActivity(Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_OPEN_CHAT, true)
             })
         }
-        collapseToIdleOrb()
-    }
-
-    private fun dragOrbBy(dx: Float, dy: Float) {
-        val params = currentParams ?: return
-        val view = overlayView ?: return
-        val safe = currentSafeArea()
-        val density = resources.displayMetrics.density
-        val orbPx = (_uiState.value.orbSizeDp * density).roundToInt()
-        val edgeMarginPx = (8 * density).roundToInt()
-
-        val clamped = OverlayBoundsMath.clampOrbPosition(
-            desiredXFromEnd = (orbOffsetXFromEndPx - dx).roundToInt(),
-            desiredYFromBottom = (orbOffsetYFromBottomPx - dy).roundToInt(),
-            orbWindowSizePx = orbPx,
-            safeArea = safe,
-            edgeMarginPx = edgeMarginPx
-        )
-        orbOffsetXFromEndPx = clamped.x
-        orbOffsetYFromBottomPx = clamped.y
-        params.x = orbOffsetXFromEndPx
-        params.y = orbOffsetYFromBottomPx
-        runCatching { windowManager.updateViewLayout(view, params) }
+        minimizeToCompact()
     }
 
     private fun dragCapsuleBy(dx: Float, dy: Float) {
@@ -702,7 +728,8 @@ class JarvisOverlayService : Service() {
         val view = overlayView ?: return
         val safe = currentSafeArea()
         val density = resources.displayMetrics.density
-        val capsuleWidth = OverlayBoundsMath.computeCapsuleWidthPx(safe, density)
+        val mode = _uiState.value.mode
+        val capsuleWidth = OverlayBoundsMath.computeCapsuleWidthPx(safe, density, mode)
         val estimatedHeight = view.height.takeIf { it > 0 } ?: (72 * density).roundToInt()
         val edgeMarginPx = (10 * density).roundToInt()
 
@@ -737,88 +764,53 @@ class JarvisOverlayService : Service() {
             @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        return when (mode) {
-            OverlayMode.IDLE_ORB -> {
-                val orbPx = (_uiState.value.orbSizeDp * density).roundToInt()
-                val clamped = OverlayBoundsMath.clampOrbPosition(
-                    desiredXFromEnd = orbOffsetXFromEndPx,
-                    desiredYFromBottom = orbOffsetYFromBottomPx,
-                    orbWindowSizePx = orbPx,
-                    safeArea = safe,
-                    edgeMarginPx = (8 * density).roundToInt()
-                )
-                orbOffsetXFromEndPx = clamped.x
-                orbOffsetYFromBottomPx = clamped.y
-                WindowManager.LayoutParams(
-                    orbPx,
-                    orbPx,
-                    windowType,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.BOTTOM or Gravity.END
-                    x = orbOffsetXFromEndPx
-                    y = orbOffsetYFromBottomPx
-                }
-            }
+        // Never use MATCH_PARENT width — keep capsule strictly proportional (~62% compact, ~70% expanded)
+        val widthPx = OverlayBoundsMath.computeCapsuleWidthPx(safe, density, mode)
+        val estimatedHeightPx = when (mode) {
+            OverlayMode.COMPACT_CAPSULE, OverlayMode.COMPACT_INPUT -> (76 * density).roundToInt()
+            OverlayMode.EXPANDED_CAPSULE -> (220 * density).roundToInt()
+            OverlayMode.QUICK_SETTINGS -> (260 * density).roundToInt()
+        }
+        val baseDesiredY = if (mode == OverlayMode.COMPACT_INPUT) {
+            (14 * density).roundToInt()
+        } else {
+            capsuleOffsetYFromBottomPx
+        }
+        val clamped = OverlayBoundsMath.clampCapsuleOffset(
+            desiredOffsetX = capsuleOffsetXFromCenterPx,
+            desiredOffsetYFromBottom = baseDesiredY,
+            capsuleWidthPx = widthPx,
+            capsuleEstimatedHeightPx = estimatedHeightPx,
+            safeArea = safe,
+            edgeMarginPx = (10 * density).roundToInt()
+        )
+        if (mode != OverlayMode.COMPACT_INPUT) {
+            capsuleOffsetXFromCenterPx = clamped.x
+            capsuleOffsetYFromBottomPx = clamped.y
+        }
 
-            OverlayMode.COMPACT_INPUT -> {
-                val widthPx = OverlayBoundsMath.computeCapsuleWidthPx(safe, density)
-                val clamped = OverlayBoundsMath.clampCapsuleOffset(
-                    desiredOffsetX = capsuleOffsetXFromCenterPx,
-                    desiredOffsetYFromBottom = (16 * density).roundToInt(),
-                    capsuleWidthPx = widthPx,
-                    capsuleEstimatedHeightPx = (80 * density).roundToInt(),
-                    safeArea = safe,
-                    edgeMarginPx = (10 * density).roundToInt()
-                )
-                WindowManager.LayoutParams(
-                    widthPx,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    windowType,
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                    x = clamped.x
-                    y = clamped.y
-                    softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                        WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-                }
-            }
+        val flags = if (mode == OverlayMode.COMPACT_INPUT) {
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        }
 
-            OverlayMode.EXPANDED_CAPSULE, OverlayMode.QUICK_SETTINGS -> {
-                val maxWidthDp = if (mode == OverlayMode.QUICK_SETTINGS) 380f else 560f
-                val widthPx = OverlayBoundsMath.computeCapsuleWidthPx(
-                    safeArea = safe,
-                    density = density,
-                    maxTabletWidthDp = maxWidthDp
-                )
-                val clamped = OverlayBoundsMath.clampCapsuleOffset(
-                    desiredOffsetX = capsuleOffsetXFromCenterPx,
-                    desiredOffsetYFromBottom = capsuleOffsetYFromBottomPx,
-                    capsuleWidthPx = widthPx,
-                    capsuleEstimatedHeightPx = (96 * density).roundToInt(),
-                    safeArea = safe,
-                    edgeMarginPx = (10 * density).roundToInt()
-                )
-                capsuleOffsetXFromCenterPx = clamped.x
-                capsuleOffsetYFromBottomPx = clamped.y
-                WindowManager.LayoutParams(
-                    widthPx,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    windowType,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                    x = capsuleOffsetXFromCenterPx
-                    y = capsuleOffsetYFromBottomPx
-                }
+        return WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType,
+            flags,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            x = clamped.x
+            y = clamped.y
+            if (mode == OverlayMode.COMPACT_INPUT) {
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
             }
         }
     }
@@ -827,7 +819,9 @@ class JarvisOverlayService : Service() {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = windowManager.currentWindowMetrics
             val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
+                WindowInsets.Type.navigationBars() or
+                    WindowInsets.Type.statusBars() or
+                    WindowInsets.Type.displayCutout()
             )
             OverlayBoundsMath.SafeArea(
                 screenWidthPx = metrics.bounds.width(),

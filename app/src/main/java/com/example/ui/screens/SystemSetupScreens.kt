@@ -302,33 +302,40 @@ fun OverlaySetupScreen(viewModel: JarvisViewModel) {
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                Text("Active Floating Capsule Preview", style = MaterialTheme.typography.labelLarge)
+                Text("Compact Floating Capsule (~62% width)", style = MaterialTheme.typography.labelLarge)
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp)
-                        .alpha(settings.overlayOpacity.coerceIn(0.55f, 1f))
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    com.example.overlay.CapsuleAuroraCanvas(
-                        visualState = com.example.overlay.OverlayVisualState.LISTENING,
-                        audioLevel = 0.45f,
-                        taskProgress = 0f,
-                        compactMode = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Row(
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth(0.64f)
+                            .widthIn(min = 240.dp, max = 420.dp)
+                            .height(60.dp)
+                            .alpha(settings.overlayOpacity.coerceIn(0.60f, 1f))
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(40.dp))
                     ) {
-                        Text("+", color = com.example.overlay.OverlayPalette.TextPrimary, style = MaterialTheme.typography.titleLarge)
-                        Text("Ask JARVIS", color = com.example.overlay.OverlayPalette.TextPrimary, style = MaterialTheme.typography.bodyLarge)
-                        Text("×", color = com.example.overlay.OverlayPalette.TextSecondary, style = MaterialTheme.typography.titleLarge)
+                        com.example.overlay.CapsuleAuroraCanvas(
+                            visualState = com.example.overlay.OverlayVisualState.LISTENING,
+                            audioLevel = 0.45f,
+                            taskProgress = 0f,
+                            compactMode = true,
+                            cornerRadiusDp = 40f,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("+", color = com.example.overlay.OverlayPalette.TextPrimary, style = MaterialTheme.typography.titleLarge)
+                            Text("Ask JARVIS", color = com.example.overlay.OverlayPalette.TextPrimary, style = MaterialTheme.typography.bodyLarge)
+                            Text("×", color = com.example.overlay.OverlayPalette.TextSecondary, style = MaterialTheme.typography.titleLarge)
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))

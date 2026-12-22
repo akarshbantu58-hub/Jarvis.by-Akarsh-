@@ -748,5 +748,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun setRequireConfirmation(req: Boolean) = viewModelScope.launch { container.settingsRepository.setRequireConfirmation(req) }
     fun clearStatusBanner() { _statusBanner.value = null }
 
+    private val _openChatRequest = MutableStateFlow(false)
+    val openChatRequest: StateFlow<Boolean> = _openChatRequest.asStateFlow()
+    fun requestOpenChat() { _openChatRequest.value = true }
+    fun consumeOpenChatRequest() { _openChatRequest.value = false }
+
     fun buildDiagnosticReport(): String = container.buildDiagnosticReport(settings.value)
 }

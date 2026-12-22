@@ -116,12 +116,22 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val coreState by viewModel.coreState.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val openChatRequest by viewModel.openChatRequest.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(statusBanner) {
         statusBanner?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearStatusBanner()
+        }
+    }
+
+    LaunchedEffect(openChatRequest) {
+        if (openChatRequest) {
+            navController.navigate(JarvisRoute.Chat) {
+                launchSingleTop = true
+            }
+            viewModel.consumeOpenChatRequest()
         }
     }
 
