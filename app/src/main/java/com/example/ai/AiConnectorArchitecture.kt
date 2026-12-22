@@ -196,6 +196,8 @@ class SecureCredentialManager(private val context: Context) {
         FirebaseApp.getApps(context).isNotEmpty()
     }.getOrDefault(false)
 
+    fun ensureFirebaseInitialized(): Boolean = ensureFirebaseAppInitialized(context)
+
     fun hasRecaptchaSiteKeyResource(): Boolean = runCatching {
         val id = context.resources.getIdentifier("recaptcha_site_key", "string", context.packageName)
         id != 0 && context.getString(id).isNotBlank()

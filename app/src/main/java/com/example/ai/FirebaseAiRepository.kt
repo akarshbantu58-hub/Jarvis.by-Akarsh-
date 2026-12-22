@@ -96,6 +96,7 @@ class FirebaseAiRepository(
     }
 
     private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel {
+        credentialManager?.ensureFirebaseInitialized()
         return Firebase.ai.generativeModel(
             modelName = modelName,
             generationConfig = generationConfig {
@@ -167,6 +168,7 @@ class FirebaseAiRepository(
             recordFailure(ErrorRecoveryManager.classify(err, hasInternet = false))
             return Result.failure(err)
         }
+        credentialManager?.ensureFirebaseInitialized()
         val startedAt = System.currentTimeMillis()
         return try {
             val responseText = withTimeout(HEALTH_PING_TIMEOUT_MS) {
@@ -253,6 +255,7 @@ class FirebaseAiRepository(
                 notice = classified.userMessage
             )
         }
+        credentialManager?.ensureFirebaseInitialized()
 
         val enrichedPrompt = buildString {
             appendLine("Respond in language locale: $languageCode")

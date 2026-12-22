@@ -47,8 +47,12 @@ class CloudConfigRepository(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
+    private val auth: FirebaseAuth by lazy {
+        com.example.ai.ensureFirebaseAppInitialized(context)
+        FirebaseAuth.getInstance()
+    }
     private val firestore: FirebaseFirestore by lazy {
+        com.example.ai.ensureFirebaseAppInitialized(context)
         val dbId = context.getString(R.string.firestore_database_id)
         FirebaseFirestore.getInstance(dbId)
     }
