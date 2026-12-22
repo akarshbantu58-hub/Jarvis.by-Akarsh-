@@ -316,6 +316,39 @@ class AppContainer(context: Context) {
     val weatherService by lazy { WeatherService() }
     val fileAssistantTool by lazy { FileAssistantTool(appContext) }
 
+    // One-Install Cloud Update Architecture (Firebase Firestore + Remote Config + Play In-App Updates)
+    val playInAppUpdateManager by lazy { com.example.cloud.PlayInAppUpdateManager(appContext) }
+    val cloudConfigRepository by lazy {
+        com.example.cloud.CloudConfigRepository(appContext) { remoteConfig ->
+            aiRepository.updateSelectedModel(remoteConfig.aiModel)
+        }
+    }
+
+    // ElevenLabs Neural Voice Subsystem (Keystore AES-256-GCM encrypted API key)
+    val elevenLabsSecureStore by lazy { com.example.voice.elevenlabs.ElevenLabsSecureStore(appContext) }
+    val elevenLabsConfigManager by lazy { com.example.voice.elevenlabs.VoiceConfigurationManager(elevenLabsSecureStore) }
+    val elevenLabsProvider by lazy { com.example.voice.elevenlabs.ElevenLabsProvider() }
+    val elevenLabsCacheManager by lazy { com.example.voice.elevenlabs.VoiceCacheManager(appContext) }
+    val elevenLabsStreamingEngine by lazy { com.example.voice.elevenlabs.AudioStreamingEngine() }
+    val elevenLabsPlaybackController by lazy { com.example.voice.elevenlabs.SpeechPlaybackController() }
+    val elevenLabsFallbackManager by lazy { com.example.voice.elevenlabs.VoiceFallbackManager() }
+    val elevenLabsTtsManager by lazy {
+        com.example.voice.elevenlabs.ElevenLabsTTSManager(
+            configManager = elevenLabsConfigManager,
+            provider = elevenLabsProvider,
+            streamingEngine = elevenLabsStreamingEngine,
+            cacheManager = elevenLabsCacheManager,
+            playbackController = elevenLabsPlaybackController,
+            fallbackManager = elevenLabsFallbackManager
+        )
+    }
+    val elevenLabsPreviewManager by lazy { com.example.voice.elevenlabs.VoicePreviewManager(elevenLabsTtsManager) }
+
+    // Advanced Cross-App Accessibility Automation Engine (Gemini -> WhatsApp + 12-state Orb)
+    val crossAppExecutionEngine by lazy {
+        com.example.automation.crossapp.TaskExecutionEngine(appContext, accessibilityController)
+    }
+
     private val _coreState = MutableStateFlow(JarvisCoreState.IDLE)
     val coreState: StateFlow<JarvisCoreState> = _coreState.asStateFlow()
 

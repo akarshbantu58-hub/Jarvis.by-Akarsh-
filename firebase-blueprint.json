@@ -1,0 +1,176 @@
+{
+  "entities": {
+    "CloudConfig": {
+      "title": "CloudConfig",
+      "description": "Active centrally managed JARVIS cloud configuration synced to compatible installed devices.",
+      "type": "object",
+      "properties": {
+        "versionNumber": { "type": "integer", "description": "Monotonic remote configuration version number" },
+        "minAppVersionCode": { "type": "integer", "description": "Minimum Android versionCode eligible to apply this config" },
+        "aiModel": { "type": "string", "description": "Default Gemini model ID for Firebase AI Logic" },
+        "systemPrompt": { "type": "string", "description": "Centralized assistant system instruction" },
+        "temperature": { "type": "number", "description": "Sampling temperature clamped between 0.0 and 2.0" },
+        "enableCrossAppAutomation": { "type": "boolean", "description": "Remote feature flag for cross-app Accessibility automation" },
+        "enableCreativeStudio": { "type": "boolean", "description": "Remote feature flag for Creative Studio image generation" },
+        "enableElevenLabsVoice": { "type": "boolean", "description": "Remote feature flag for ElevenLabs neural voice" },
+        "enableStreamingChat": { "type": "boolean", "description": "Remote feature flag for streaming AI responses" },
+        "enableOverlayAssistant": { "type": "boolean", "description": "Remote feature flag for floating overlay assistant" },
+        "themePreset": { "type": "string", "description": "Remote theme preset identifier" },
+        "primaryHex": { "type": "string", "description": "Primary brand color hex string (ARGB or RGB)" },
+        "orangeHex": { "type": "string", "description": "Secondary orange accent hex string" },
+        "status": { "type": "string", "description": "Release status: published, rolled_back, or paused" },
+        "notes": { "type": "string", "description": "Release notes for administrators and diagnostics" },
+        "publishedByUid": { "type": "string", "description": "UID of the admin who published this configuration" },
+        "publisherLabel": { "type": "string", "description": "Non-PII display label for the publisher" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "versionNumber",
+        "minAppVersionCode",
+        "aiModel",
+        "systemPrompt",
+        "temperature",
+        "enableCrossAppAutomation",
+        "enableCreativeStudio",
+        "enableElevenLabsVoice",
+        "enableStreamingChat",
+        "enableOverlayAssistant",
+        "themePreset",
+        "primaryHex",
+        "orangeHex",
+        "status",
+        "notes",
+        "publishedByUid",
+        "publisherLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConfigRelease": {
+      "title": "ConfigRelease",
+      "description": "Immutable snapshot of every published cloud configuration release for auditing and one-tap rollback.",
+      "type": "object",
+      "properties": {
+        "versionNumber": { "type": "integer" },
+        "minAppVersionCode": { "type": "integer" },
+        "aiModel": { "type": "string" },
+        "systemPrompt": { "type": "string" },
+        "temperature": { "type": "number" },
+        "enableCrossAppAutomation": { "type": "boolean" },
+        "enableCreativeStudio": { "type": "boolean" },
+        "enableElevenLabsVoice": { "type": "boolean" },
+        "enableStreamingChat": { "type": "boolean" },
+        "enableOverlayAssistant": { "type": "boolean" },
+        "themePreset": { "type": "string" },
+        "primaryHex": { "type": "string" },
+        "orangeHex": { "type": "string" },
+        "action": { "type": "string", "description": "publish or rollback" },
+        "notes": { "type": "string" },
+        "publishedByUid": { "type": "string" },
+        "publisherLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "versionNumber",
+        "minAppVersionCode",
+        "aiModel",
+        "systemPrompt",
+        "temperature",
+        "enableCrossAppAutomation",
+        "enableCreativeStudio",
+        "enableElevenLabsVoice",
+        "enableStreamingChat",
+        "enableOverlayAssistant",
+        "themePreset",
+        "primaryHex",
+        "orangeHex",
+        "action",
+        "notes",
+        "publishedByUid",
+        "publisherLabel",
+        "createdAt"
+      ]
+    },
+    "UserSyncProfile": {
+      "title": "UserSyncProfile",
+      "description": "Per-user cloud sync profile owned exclusively by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "syncEnabled": { "type": "boolean" },
+        "lastAppVersionCode": { "type": "integer" },
+        "lastSyncedConfigVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "syncEnabled",
+        "lastAppVersionCode",
+        "lastSyncedConfigVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeviceSyncDiagnostic": {
+      "title": "DeviceSyncDiagnostic",
+      "description": "Per-device rollout diagnostic record owned by the signed-in user and readable by admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "androidVersion": { "type": "string" },
+        "appVersionCode": { "type": "integer" },
+        "appliedConfigVersion": { "type": "integer" },
+        "compatibilityStatus": { "type": "string" },
+        "remoteConfigActive": { "type": "boolean" },
+        "lastSyncMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "deviceModel",
+        "androidVersion",
+        "appVersionCode",
+        "appliedConfigVersion",
+        "compatibilityStatus",
+        "remoteConfigActive",
+        "lastSyncMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/cloud_configs/{configId}": {
+      "schema": { "$ref": "#/entities/CloudConfig" },
+      "description": "Active published cloud configuration synced to signed-in client devices."
+    },
+    "/config_releases/{releaseId}": {
+      "schema": { "$ref": "#/entities/ConfigRelease" },
+      "description": "Immutable admin release history supporting rollback."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSyncProfile" },
+      "description": "Authenticated user's cloud sync profile."
+    },
+    "/device_diagnostics/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceSyncDiagnostic" },
+      "description": "Authenticated user's rollout telemetry for cloud update diagnostics."
+    },
+    "/admins/{adminUid}": {
+      "schema": {
+        "type": "object",
+        "properties": { "role": { "type": "string" } }
+      },
+      "description": "Server/Console-managed admin role allowlist."
+    }
+  }
+}

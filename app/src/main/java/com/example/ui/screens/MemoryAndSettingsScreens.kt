@@ -221,7 +221,11 @@ fun SettingsHubScreen(
     onOpenVoiceSetup: () -> Unit = {},
     onOpenOAuth: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
-    onOpenAbout: () -> Unit = {}
+    onOpenAbout: () -> Unit = {},
+    onOpenCloudControl: () -> Unit = {},
+    onOpenElevenLabs: () -> Unit = {},
+    onOpenCreativeStudio: () -> Unit = {},
+    onOpenTaskDetail: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -261,6 +265,10 @@ fun SettingsHubScreen(
                     OutlinedButton(onClick = onOpenOAuth, modifier = Modifier.testTag("settings_open_oauth_btn")) { Text("OAuth 2.0 Accounts") }
                     OutlinedButton(onClick = onOpenAccessibility) { Text("Accessibility") }
                     OutlinedButton(onClick = onOpenOverlay) { Text("Floating Orb") }
+                    OutlinedButton(onClick = onOpenCloudControl, modifier = Modifier.testTag("settings_open_cloud_btn")) { Text("Cloud Updates") }
+                    OutlinedButton(onClick = onOpenElevenLabs, modifier = Modifier.testTag("settings_open_elevenlabs_btn")) { Text("ElevenLabs Voice") }
+                    OutlinedButton(onClick = onOpenCreativeStudio, modifier = Modifier.testTag("settings_open_studio_btn")) { Text("Creative Studio") }
+                    OutlinedButton(onClick = onOpenTaskDetail, modifier = Modifier.testTag("settings_open_task_detail_btn")) { Text("Cross-App Monitor") }
                     OutlinedButton(onClick = onOpenVoiceSetup) { Text("Offline Voice") }
                     OutlinedButton(onClick = onOpenNotifications, modifier = Modifier.testTag("settings_open_notifications_btn")) { Text("Notifications") }
                     OutlinedButton(onClick = onOpenAbout, modifier = Modifier.testTag("settings_open_about_btn")) { Text("About & Play") }

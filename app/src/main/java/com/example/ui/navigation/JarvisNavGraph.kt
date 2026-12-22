@@ -59,7 +59,10 @@ import com.example.ui.screens.AccessibilitySetupScreen
 import com.example.ui.screens.AgentDashboardScreen
 import com.example.ui.screens.AppsIntegrationScreen
 import com.example.ui.screens.ChatScreen
+import com.example.ui.screens.CloudControlCenterScreen
+import com.example.ui.screens.CreativeStudioScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ElevenLabsVoiceScreen
 import com.example.ui.screens.JarvisAppConnectScreen
 import com.example.ui.screens.JarvisConnectOAuthScreen
 import com.example.ui.screens.MemoryManagerScreen
@@ -71,6 +74,7 @@ import com.example.ui.screens.PremiumChatScreen
 import com.example.ui.screens.SettingsHubScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.TaskDashboardScreen
+import com.example.ui.screens.TaskDetailScreen
 import com.example.ui.screens.TaskHistoryScreen
 import com.example.ui.screens.ToolsScreen
 import com.example.ui.screens.VoiceAssistantScreen
@@ -96,6 +100,10 @@ sealed interface JarvisRoute {
     @Serializable data object VoiceModelCenter : JarvisRoute
     @Serializable data object Notifications : JarvisRoute
     @Serializable data object AboutJarvis : JarvisRoute
+    @Serializable data object CloudControlCenter : JarvisRoute
+    @Serializable data object ElevenLabsVoice : JarvisRoute
+    @Serializable data object CreativeStudio : JarvisRoute
+    @Serializable data object TaskDetail : JarvisRoute
 }
 
 private data class TopTabItem(
@@ -332,7 +340,11 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                         onOpenVoiceSetup = { navController.navigate(JarvisRoute.VoiceModelCenter) },
                                         onOpenOAuth = { navController.navigate(JarvisRoute.OAuthAccounts) },
                                         onOpenNotifications = { navController.navigate(JarvisRoute.Notifications) },
-                                        onOpenAbout = { navController.navigate(JarvisRoute.AboutJarvis) }
+                                        onOpenAbout = { navController.navigate(JarvisRoute.AboutJarvis) },
+                                        onOpenCloudControl = { navController.navigate(JarvisRoute.CloudControlCenter) },
+                                        onOpenElevenLabs = { navController.navigate(JarvisRoute.ElevenLabsVoice) },
+                                        onOpenCreativeStudio = { navController.navigate(JarvisRoute.CreativeStudio) },
+                                        onOpenTaskDetail = { navController.navigate(JarvisRoute.TaskDetail) }
                                     )
                                 }
                                 composable<JarvisRoute.Permissions> { PermissionsScreen(viewModel) }
@@ -362,6 +374,15 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                         onOpenPermissions = { navController.navigate(JarvisRoute.Permissions) }
                                     )
                                 }
+                                composable<JarvisRoute.CloudControlCenter> { CloudControlCenterScreen(viewModel) }
+                                composable<JarvisRoute.ElevenLabsVoice> { ElevenLabsVoiceScreen(viewModel) }
+                                composable<JarvisRoute.CreativeStudio> {
+                                    CreativeStudioScreen(
+                                        viewModel = viewModel,
+                                        onOpenTaskDetail = { navController.navigate(JarvisRoute.TaskDetail) }
+                                    )
+                                }
+                                composable<JarvisRoute.TaskDetail> { TaskDetailScreen(viewModel) }
                             }
                         }
                     }

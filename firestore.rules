@@ -1,0 +1,230 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Helper Functions ───────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'bantuakarsh46@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidHex(hex) {
+      return hex is string && hex.matches('^#?[0-9a-fA-F]{6,8}$');
+    }
+
+    function isValidTimestampPastOrNow(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidCloudConfig(data) {
+      return data.keys().hasAll([
+          'versionNumber', 'minAppVersionCode', 'aiModel', 'systemPrompt',
+          'temperature', 'enableCrossAppAutomation', 'enableCreativeStudio',
+          'enableElevenLabsVoice', 'enableStreamingChat', 'enableOverlayAssistant',
+          'themePreset', 'primaryHex', 'orangeHex', 'status', 'notes',
+          'publishedByUid', 'publisherLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'versionNumber', 'minAppVersionCode', 'aiModel', 'systemPrompt',
+          'temperature', 'enableCrossAppAutomation', 'enableCreativeStudio',
+          'enableElevenLabsVoice', 'enableStreamingChat', 'enableOverlayAssistant',
+          'themePreset', 'primaryHex', 'orangeHex', 'status', 'notes',
+          'publishedByUid', 'publisherLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000000
+        && data.minAppVersionCode is int && data.minAppVersionCode >= 1 && data.minAppVersionCode <= 1000000
+        && data.aiModel is string && data.aiModel.size() >= 3 && data.aiModel.size() <= 80
+        && data.systemPrompt is string && data.systemPrompt.size() <= 4000
+        && data.temperature is number && data.temperature >= 0.0 && data.temperature <= 2.0
+        && data.enableCrossAppAutomation is bool
+        && data.enableCreativeStudio is bool
+        && data.enableElevenLabsVoice is bool
+        && data.enableStreamingChat is bool
+        && data.enableOverlayAssistant is bool
+        && data.themePreset is string && data.themePreset.size() >= 1 && data.themePreset.size() <= 40
+        && isValidHex(data.primaryHex)
+        && isValidHex(data.orangeHex)
+        && data.status in ['published', 'rolled_back', 'paused']
+        && data.notes is string && data.notes.size() <= 1000
+        && data.publishedByUid is string && data.publishedByUid.size() >= 1 && data.publishedByUid.size() <= 128
+        && data.publisherLabel is string && data.publisherLabel.size() >= 1 && data.publisherLabel.size() <= 80
+        && isValidTimestampPastOrNow(data.createdAt)
+        && isValidTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidConfigRelease(data) {
+      return data.keys().hasAll([
+          'versionNumber', 'minAppVersionCode', 'aiModel', 'systemPrompt',
+          'temperature', 'enableCrossAppAutomation', 'enableCreativeStudio',
+          'enableElevenLabsVoice', 'enableStreamingChat', 'enableOverlayAssistant',
+          'themePreset', 'primaryHex', 'orangeHex', 'action', 'notes',
+          'publishedByUid', 'publisherLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'versionNumber', 'minAppVersionCode', 'aiModel', 'systemPrompt',
+          'temperature', 'enableCrossAppAutomation', 'enableCreativeStudio',
+          'enableElevenLabsVoice', 'enableStreamingChat', 'enableOverlayAssistant',
+          'themePreset', 'primaryHex', 'orangeHex', 'action', 'notes',
+          'publishedByUid', 'publisherLabel', 'createdAt'
+        ])
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000000
+        && data.minAppVersionCode is int && data.minAppVersionCode >= 1 && data.minAppVersionCode <= 1000000
+        && data.aiModel is string && data.aiModel.size() >= 3 && data.aiModel.size() <= 80
+        && data.systemPrompt is string && data.systemPrompt.size() <= 4000
+        && data.temperature is number && data.temperature >= 0.0 && data.temperature <= 2.0
+        && data.enableCrossAppAutomation is bool
+        && data.enableCreativeStudio is bool
+        && data.enableElevenLabsVoice is bool
+        && data.enableStreamingChat is bool
+        && data.enableOverlayAssistant is bool
+        && data.themePreset is string && data.themePreset.size() >= 1 && data.themePreset.size() <= 40
+        && isValidHex(data.primaryHex)
+        && isValidHex(data.orangeHex)
+        && data.action in ['publish', 'rollback']
+        && data.notes is string && data.notes.size() <= 1000
+        && data.publishedByUid is string && data.publishedByUid.size() >= 1 && data.publishedByUid.size() <= 128
+        && data.publisherLabel is string && data.publisherLabel.size() >= 1 && data.publisherLabel.size() <= 80
+        && isValidTimestampPastOrNow(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'syncEnabled',
+          'lastAppVersionCode', 'lastSyncedConfigVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'syncEnabled',
+          'lastAppVersionCode', 'lastSyncedConfigVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.displayName is string && data.displayName.size() <= 80
+        && data.syncEnabled is bool
+        && data.lastAppVersionCode is int && data.lastAppVersionCode >= 1 && data.lastAppVersionCode <= 1000000
+        && data.lastSyncedConfigVersion is int && data.lastSyncedConfigVersion >= 0 && data.lastSyncedConfigVersion <= 1000000
+        && isValidTimestampPastOrNow(data.createdAt)
+        && isValidTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidUserPref(data) {
+      return data.keys().hasAll(['userId', 'key', 'value', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'key', 'value', 'updatedAt'])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.key is string && data.key.size() >= 1 && data.key.size() <= 64
+        && data.value is string && data.value.size() <= 500
+        && isValidTimestampPastOrNow(data.updatedAt);
+    }
+
+    function isValidDeviceDiagnostic(data) {
+      return data.keys().hasAll([
+          'userId', 'deviceModel', 'androidVersion', 'appVersionCode',
+          'appliedConfigVersion', 'compatibilityStatus', 'remoteConfigActive',
+          'lastSyncMessage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'deviceModel', 'androidVersion', 'appVersionCode',
+          'appliedConfigVersion', 'compatibilityStatus', 'remoteConfigActive',
+          'lastSyncMessage', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.deviceModel is string && data.deviceModel.size() <= 100
+        && data.androidVersion is string && data.androidVersion.size() <= 32
+        && data.appVersionCode is int && data.appVersionCode >= 1 && data.appVersionCode <= 1000000
+        && data.appliedConfigVersion is int && data.appliedConfigVersion >= 0 && data.appliedConfigVersion <= 1000000
+        && data.compatibilityStatus in ['compatible', 'update_required', 'fallback_local']
+        && data.remoteConfigActive is bool
+        && data.lastSyncMessage is string && data.lastSyncMessage.size() <= 300
+        && isValidTimestampPastOrNow(data.createdAt)
+        && isValidTimestampPastOrNow(data.updatedAt);
+    }
+
+    // ─── Collections ────────────────────────────────────────────────────
+
+    // Server/console-managed admin registry; clients cannot self-promote.
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Active global cloud configuration (non-PII). Readable by signed-in devices, writable only by verified admin.
+    match /cloud_configs/{configId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && isValidCloudConfig(request.resource.data)
+        && request.resource.data.publishedByUid == request.auth.uid;
+      allow update: if isAdmin()
+        && isValidCloudConfig(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.publishedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // Immutable release audit snapshots for developer-only rollback.
+    match /config_releases/{releaseId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(releaseId)
+        && isValidConfigRelease(request.resource.data)
+        && request.resource.data.publishedByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Per-user cloud sync profile.
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.userId == userId;
+      allow update: if isOwner(userId)
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
+
+      match /preferences/{prefId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(prefId)
+          && isValidUserPref(request.resource.data)
+          && request.resource.data.userId == userId;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Per-device cloud update diagnostics owned by the user; admins may read rollout health.
+    match /device_diagnostics/{deviceId} {
+      allow get: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(deviceId)
+        && isValidDeviceDiagnostic(request.resource.data)
+        && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidDeviceDiagnostic(request.resource.data)
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Default deny everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

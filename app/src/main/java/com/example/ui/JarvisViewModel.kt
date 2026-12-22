@@ -759,4 +759,128 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun consumeOpenChatRequest() { _openChatRequest.value = false }
 
     fun buildDiagnosticReport(): String = container.buildDiagnosticReport(settings.value)
+
+    // ─── One-Install Cloud Update Architecture ──────────────────────────
+    val cloudUpdateState: StateFlow<com.example.cloud.CloudUpdateUiState> =
+        container.cloudConfigRepository.uiState
+    val playUpdateState: StateFlow<com.example.cloud.NativeUpdateCheckResult> =
+        container.playInAppUpdateManager.state
+
+    fun startCloudSync() {
+        container.cloudConfigRepository.start()
+    }
+
+    fun signInCloudWithGoogle(context: Context) {
+        viewModelScope.launch {
+            val res = container.cloudConfigRepository.signInWithGoogle()
+            res.onFailure { _statusBanner.value = it.message ?: "Google Sign-In failed." }
+            res.onSuccess { user ->
+                _statusBanner.value = if (user.isAdmin) "Signed in as verified JARVIS Admin." else "Cloud sync active for ${user.displayName}."
+            }
+        }
+    }
+
+    fun signOutCloud() {
+        viewModelScope.launch {
+            container.cloudConfigRepository.signOut()
+            _statusBanner.value = "Signed out of cloud sync."
+        }
+    }
+
+    fun refreshRemoteConfig() {
+        viewModelScope.launch {
+            val res = container.cloudConfigRepository.fetchRemoteConfigDefaults()
+            _statusBanner.value = if (res.isSuccess) "Remote Config refreshed." else "Remote Config fetch skipped; using defaults."
+        }
+    }
+
+    fun publishCloudConfig(draft: com.example.cloud.CloudPublishDraft) {
+        viewModelScope.launch {
+            container.cloudConfigRepository.publishConfig(draft)
+                .onSuccess { v -> _statusBanner.value = "Published cloud config v$v to all compatible devices." }
+                .onFailure { err -> _statusBanner.value = err.message ?: "Publish failed." }
+        }
+    }
+
+    fun rollbackCloudConfig(release: com.example.cloud.ConfigRelease) {
+        viewModelScope.launch {
+            container.cloudConfigRepository.rollbackToRelease(release)
+                .onSuccess { v -> _statusBanner.value = "Rolled back configuration as v$v." }
+                .onFailure { err -> _statusBanner.value = err.message ?: "Rollback failed." }
+        }
+    }
+
+    fun checkPlayNativeUpdate() {
+        viewModelScope.launch {
+            val res = container.playInAppUpdateManager.checkForNativeUpdate()
+            _statusBanner.value = res.message
+        }
+    }
+
+    fun launchPlayNativeUpdate(activity: android.app.Activity) {
+        val started = container.playInAppUpdateManager.startUpdateFlow(activity)
+        if (!started) {
+            _statusBanner.value = "Google Play update flow is unavailable for this build."
+        }
+    }
+
+    // ─── ElevenLabs Neural Voice ────────────────────────────────────────
+    val elevenLabsConfig: StateFlow<com.example.voice.elevenlabs.ElevenLabsConfig> =
+        container.elevenLabsConfigManager.config
+    val elevenLabsDiagnostics: StateFlow<com.example.voice.elevenlabs.ElevenLabsDiagnostics> =
+        container.elevenLabsTtsManager.diagnostics
+    val elevenLabsVoices: StateFlow<List<com.example.voice.elevenlabs.ElevenLabsVoiceProfile>> =
+        container.elevenLabsTtsManager.voices
+    val elevenLabsPlaying: StateFlow<Boolean> =
+        container.elevenLabsPlaybackController.isPlaying
+
+    fun updateElevenLabsConfig(transform: (com.example.voice.elevenlabs.ElevenLabsConfig) -> com.example.voice.elevenlabs.ElevenLabsConfig) {
+        container.elevenLabsConfigManager.update(transform)
+    }
+
+    fun saveElevenLabsApiKey(apiKey: String) {
+        container.elevenLabsConfigManager.saveApiKey(apiKey)
+            .onSuccess { _statusBanner.value = "ElevenLabs key encrypted in Android Keystore." }
+            .onFailure { _statusBanner.value = "Failed to encrypt key: ${it.message}" }
+    }
+
+    fun clearElevenLabsApiKey() {
+        container.elevenLabsConfigManager.clearApiKey()
+        _statusBanner.value = "ElevenLabs API key removed from Keystore."
+    }
+
+    fun testElevenLabsConnection() {
+        viewModelScope.launch {
+            val diag = container.elevenLabsTtsManager.testConnection()
+            _statusBanner.value = diag.statusMessage
+        }
+    }
+
+    fun previewElevenLabsVoice(sampleText: String) {
+        viewModelScope.launch {
+            container.elevenLabsPreviewManager.preview(
+                sampleText = sampleText,
+                onFallback = { text -> speakTextOffline(text) },
+                onError = { msg -> _statusBanner.value = msg }
+            )
+        }
+    }
+
+    fun stopElevenLabsPlayback() {
+        container.elevenLabsTtsManager.stop()
+    }
+
+    // ─── Cross-App Accessibility Automation ─────────────────────────────
+    val crossAppState: StateFlow<com.example.automation.crossapp.CrossAppExecutionState> =
+        container.crossAppExecutionEngine.state
+
+    fun startGeminiToWhatsAppWorkflow(prompt: String, recipient: String, caption: String = "") {
+        val plan = container.crossAppExecutionEngine.taskPlanner.planGeminiImageToWhatsApp(prompt, recipient, caption)
+        container.crossAppExecutionEngine.startPlan(plan)
+    }
+
+    fun pauseCrossAppTask() = container.crossAppExecutionEngine.pause()
+    fun resumeCrossAppTask() = container.crossAppExecutionEngine.resume()
+    fun stopCrossAppTask() = container.crossAppExecutionEngine.stopImmediately()
+    fun resolveCrossAppConfirmation(approved: Boolean) = container.crossAppExecutionEngine.resolveConfirmation(approved)
 }
