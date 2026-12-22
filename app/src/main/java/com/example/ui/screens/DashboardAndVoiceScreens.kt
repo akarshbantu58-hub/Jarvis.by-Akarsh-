@@ -84,6 +84,7 @@ import com.example.core.PermissionKind
 import com.example.settings.AssistantLanguage
 import com.example.ui.JarvisViewModel
 import com.example.ui.components.AnimatedAIOrb
+import com.example.ui.components.ConnectionStatusCard
 import com.example.ui.components.FirebaseNoticeBanner
 import com.example.ui.components.GlassButton
 import com.example.ui.components.GlassCard
@@ -136,6 +137,7 @@ fun DashboardScreen(
     val permissions by viewModel.permissionStatuses.collectAsStateWithLifecycle()
     val wakeRunning by viewModel.wakeServiceRunning.collectAsStateWithLifecycle()
     val overlayActive by viewModel.overlayActive.collectAsStateWithLifecycle()
+    val aiDiagnostics by viewModel.aiDiagnostics.collectAsStateWithLifecycle()
 
     var quickCommand by remember { mutableStateOf("") }
     var nowText by remember { mutableStateOf("") }
@@ -225,6 +227,12 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "How can I help?",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -365,13 +373,19 @@ fun DashboardScreen(
                 DashboardMetricGlassCard(
                     icon = Icons.Default.AutoAwesome,
                     title = "AI Status",
-                    value = if (viewModel.isFirebaseConnected) "Gemini Live" else "Offline",
-                    subtitle = settings.selectedGeminiModel,
-                    onClick = onOpenChat,
-                    highlight = viewModel.isFirebaseConnected,
+                    value = aiDiagnostics.status.label,
+                    subtitle = aiDiagnostics.activeModel,
+                    onClick = { viewModel.testAiConnection() },
+                    highlight = aiDiagnostics.isHealthy,
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            // Live, truthful AI Connector diagnostics card with Test Connection button
+            ConnectionStatusCard(
+                diagnostics = aiDiagnostics,
+                onTestConnection = { viewModel.testAiConnection() }
+            )
 
             // 5. Recent Conversation Preview
             GlassCard(onClick = onOpenChat) {

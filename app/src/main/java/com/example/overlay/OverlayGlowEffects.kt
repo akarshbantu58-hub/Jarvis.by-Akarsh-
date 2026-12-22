@@ -72,7 +72,7 @@ fun IdleOrbNebulaCanvas(
                     colorStops = arrayOf(
                         0.0f to OverlayPalette.Background,
                         0.55f to OverlayPalette.Capsule,
-                        1.0f to Color(0xFF0D213F)
+                        1.0f to Color(0xFF280B0F)
                     ),
                     startY = cy - radius,
                     endY = cy + radius
@@ -202,10 +202,10 @@ fun CapsuleAuroraCanvas(
             drawRect(
                 brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xEE182132),
+                        0.0f to Color(0xEE221C1E),
                         0.28f to OverlayPalette.Capsule.copy(alpha = 0.94f),
                         0.72f to OverlayPalette.Background.copy(alpha = 0.95f),
-                        1.0f to Color(0xF50B1322)
+                        1.0f to Color(0xF51A090B)
                     )
                 )
             )

@@ -14,12 +14,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -54,6 +54,7 @@ import com.example.ui.components.GlassNavDestination
 import com.example.ui.components.GlassNavigationBar
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.SiriEdgeGlowFrame
+import com.example.ui.screens.AboutJarvisScreen
 import com.example.ui.screens.AccessibilitySetupScreen
 import com.example.ui.screens.AgentDashboardScreen
 import com.example.ui.screens.AppsIntegrationScreen
@@ -62,6 +63,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.JarvisAppConnectScreen
 import com.example.ui.screens.JarvisConnectOAuthScreen
 import com.example.ui.screens.MemoryManagerScreen
+import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OverlaySetupScreen
 import com.example.ui.screens.PermissionsScreen
@@ -92,6 +94,8 @@ sealed interface JarvisRoute {
     @Serializable data object OAuthAccounts : JarvisRoute
     @Serializable data object MemoryManager : JarvisRoute
     @Serializable data object VoiceModelCenter : JarvisRoute
+    @Serializable data object Notifications : JarvisRoute
+    @Serializable data object AboutJarvis : JarvisRoute
 }
 
 private data class TopTabItem(
@@ -102,11 +106,11 @@ private data class TopTabItem(
 )
 
 private val topTabs = listOf(
-    TopTabItem("core", JarvisRoute.Dashboard, "Core", Icons.Default.Hub),
-    TopTabItem("voice", JarvisRoute.Voice, "Voice", Icons.Default.Mic),
-    TopTabItem("tasks", JarvisRoute.Tasks, "Tasks", Icons.Default.PlayCircle),
-    TopTabItem("tools", JarvisRoute.Tools, "Tools", Icons.Default.Build),
-    TopTabItem("system", JarvisRoute.Settings, "System", Icons.Default.Settings)
+    TopTabItem("home", JarvisRoute.Dashboard, "Home", Icons.Default.Home),
+    TopTabItem("chat", JarvisRoute.Chat, "Chat", Icons.Default.Forum),
+    TopTabItem("automations", JarvisRoute.Tasks, "Auto", Icons.Default.AutoAwesome),
+    TopTabItem("apps", JarvisRoute.AppsIntegration, "Apps", Icons.Default.Apps),
+    TopTabItem("settings", JarvisRoute.Settings, "Settings", Icons.Default.Settings)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,7 +146,7 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
         currentDest?.hasRoute<JarvisRoute.Onboarding>() == true
 
     val isTopTab = topTabs.any { tab -> currentDest?.hasRoute(tab.route::class) == true }
-    val selectedTabId = topTabs.firstOrNull { tab -> currentDest?.hasRoute(tab.route::class) == true }?.id ?: "core"
+    val selectedTabId = topTabs.firstOrNull { tab -> currentDest?.hasRoute(tab.route::class) == true }?.id ?: "home"
 
     LiquidGlassBackdrop(intensity = settings.animationIntensity) {
         SiriEdgeGlowFrame(
@@ -177,14 +181,14 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                 },
                                 actions = {
                                     IconButton(onClick = {
+                                        navController.navigate(JarvisRoute.Notifications) { launchSingleTop = true }
+                                    }) {
+                                        Icon(Icons.Default.Notifications, contentDescription = "Open Notifications")
+                                    }
+                                    IconButton(onClick = {
                                         navController.navigate(JarvisRoute.TaskHistory) { launchSingleTop = true }
                                     }) {
                                         Icon(Icons.Default.History, contentDescription = "Open History")
-                                    }
-                                    IconButton(onClick = {
-                                        navController.navigate(JarvisRoute.Chat) { launchSingleTop = true }
-                                    }) {
-                                        Icon(Icons.Default.Forum, contentDescription = "Open JARVIS Chat")
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -326,7 +330,9 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                         onOpenAccessibility = { navController.navigate(JarvisRoute.AccessibilitySetup) },
                                         onOpenOverlay = { navController.navigate(JarvisRoute.OverlaySetup) },
                                         onOpenVoiceSetup = { navController.navigate(JarvisRoute.VoiceModelCenter) },
-                                        onOpenOAuth = { navController.navigate(JarvisRoute.OAuthAccounts) }
+                                        onOpenOAuth = { navController.navigate(JarvisRoute.OAuthAccounts) },
+                                        onOpenNotifications = { navController.navigate(JarvisRoute.Notifications) },
+                                        onOpenAbout = { navController.navigate(JarvisRoute.AboutJarvis) }
                                     )
                                 }
                                 composable<JarvisRoute.Permissions> { PermissionsScreen(viewModel) }
@@ -341,6 +347,21 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                 composable<JarvisRoute.OAuthAccounts> { JarvisConnectOAuthScreen(viewModel) }
                                 composable<JarvisRoute.MemoryManager> { MemoryManagerScreen(viewModel) }
                                 composable<JarvisRoute.VoiceModelCenter> { VoiceModelCenterScreen(viewModel) }
+                                composable<JarvisRoute.Notifications> {
+                                    NotificationsScreen(
+                                        viewModel = viewModel,
+                                        onOpenTasks = { navController.navigate(JarvisRoute.Tasks) },
+                                        onOpenPermissions = { navController.navigate(JarvisRoute.Permissions) },
+                                        onOpenHistory = { navController.navigate(JarvisRoute.TaskHistory) }
+                                    )
+                                }
+                                composable<JarvisRoute.AboutJarvis> {
+                                    AboutJarvisScreen(
+                                        viewModel = viewModel,
+                                        onOpenOAuth = { navController.navigate(JarvisRoute.OAuthAccounts) },
+                                        onOpenPermissions = { navController.navigate(JarvisRoute.Permissions) }
+                                    )
+                                }
                             }
                         }
                     }

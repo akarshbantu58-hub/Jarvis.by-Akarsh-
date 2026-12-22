@@ -26,13 +26,17 @@ import org.robolectric.annotation.Config
 class GeminiOverlayTests {
 
     @Test
-    fun overlayPalette_matchesUpgradedGeminiColors() {
-        assertEquals(Color(0xFF080B12), OverlayPalette.Background)
-        assertEquals(Color(0xFF111722), OverlayPalette.Capsule)
-        assertEquals(Color(0xFF168CFF), OverlayPalette.PrimaryBlue)
-        assertEquals(Color(0xFF36D5FF), OverlayPalette.Cyan)
-        assertEquals(Color(0xFFA9BCD6), OverlayPalette.TextSecondary)
+    fun overlayPalette_matchesRedOrangeLiquidGlassBrand() {
+        assertEquals(Color(0xFF0A0A0D), OverlayPalette.Background)
+        assertEquals(Color(0xFF15151B), OverlayPalette.Capsule)
+        assertEquals(Color(0xFFFF3B30), OverlayPalette.PrimaryRed)
+        assertEquals(Color(0xFFA81724), OverlayPalette.DeepRed)
+        assertEquals(Color(0xFFFF8A24), OverlayPalette.PrimaryOrange)
+        assertEquals(Color(0xFFFFB347), OverlayPalette.Amber)
+        assertEquals(Color(0xFFA6A6B0), OverlayPalette.TextSecondary)
         assertEquals(Color(0xFFFFFFFF), OverlayPalette.TextPrimary)
+        assertEquals(OverlayPalette.PrimaryRed, OverlayPalette.PrimaryBlue)
+        assertEquals(OverlayPalette.PrimaryOrange, OverlayPalette.Cyan)
     }
 
     @Test

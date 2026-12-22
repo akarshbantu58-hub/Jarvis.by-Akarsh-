@@ -17,11 +17,12 @@ private val Context.jarvisDataStore: DataStore<Preferences> by preferencesDataSt
 enum class ThemeMode { DARK, LIGHT }
 enum class AccentPreset(val label: String, val primaryHex: Long) {
     CYAN("Electric Cyan", 0xFF00E5FF),
+    RED("JARVIS Red", 0xFFFF3B30),
+    ORANGE("Solar Orange", 0xFFFF8A24),
     BLUE("Cobalt Blue", 0xFF2979FF),
     PURPLE("Arc Violet", 0xFFA855F7),
-    RED("Crimson Reactor", 0xFFFF3B5C),
     GREEN("Emerald Matrix", 0xFF00E676),
-    CUSTOM("Custom", 0xFF00E5FF)
+    CUSTOM("Custom", 0xFFFF3B30)
 }
 enum class AnimationIntensity(val label: String) { LOW("Battery Saver"), BALANCED("Balanced (Tab A9)"), HIGH("Full Hologram") }
 enum class AssistantLanguage(val code: String, val displayName: String) {
@@ -40,8 +41,8 @@ data class JarvisSettings(
     val onboardingCompleted: Boolean = false,
     val preferredName: String = "Commander",
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.CYAN,
-    val customAccentArgb: Long = 0xFF00E5FF,
+    val accentPreset: AccentPreset = AccentPreset.RED,
+    val customAccentArgb: Long = 0xFFFF3B30,
     val animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
     val selectedGeminiModel: String = "gemini-4-hydrogen",
     val language: AssistantLanguage = AssistantLanguage.EN_IN,

@@ -28,57 +28,58 @@ fun resolveAccentColor(preset: AccentPreset, customArgb: Long): Color {
 @Composable
 fun JarvisTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
-    accentPreset: AccentPreset = AccentPreset.CYAN,
-    customAccentArgb: Long = 0xFF00E5FF,
+    accentPreset: AccentPreset = AccentPreset.RED,
+    customAccentArgb: Long = 0xFFFF3B30,
     content: @Composable () -> Unit
 ) {
     val accent = resolveAccentColor(accentPreset, customAccentArgb)
     val colorScheme = if (themeMode == ThemeMode.DARK) {
         darkColorScheme(
             primary = accent,
-            onPrimary = DeepObsidian,
+            onPrimary = Color.White,
             primaryContainer = accent.copy(alpha = 0.18f),
-            onPrimaryContainer = accent,
-            secondary = CobaltGlow,
-            onSecondary = TextPrimaryDark,
+            onPrimaryContainer = JarvisAmber,
+            secondary = JarvisPrimaryOrange,
+            onSecondary = DeepObsidian,
             secondaryContainer = MidnightElevated,
             onSecondaryContainer = TextPrimaryDark,
-            tertiary = EmeraldMatrix,
+            tertiary = JarvisAmber,
+            onTertiary = DeepObsidian,
             background = DeepObsidian,
             onBackground = TextPrimaryDark,
             surface = MidnightSurface,
             onSurface = TextPrimaryDark,
             surfaceVariant = MidnightCard,
             onSurfaceVariant = TextSecondaryDark,
-            outline = accent.copy(alpha = 0.35f),
-            error = CrimsonReactor,
+            outline = accent.copy(alpha = 0.34f),
+            error = JarvisPrimaryRed,
             onError = Color.White
         )
     } else {
-        val darkenedAccent = Color(
-            red = (accent.red * 0.72f).coerceIn(0f, 1f),
-            green = (accent.green * 0.72f).coerceIn(0f, 1f),
-            blue = (accent.blue * 0.72f).coerceIn(0f, 1f),
+        val accessiblePrimary = Color(
+            red = (accent.red * 0.80f).coerceIn(0f, 1f),
+            green = (accent.green * 0.65f).coerceIn(0f, 1f),
+            blue = (accent.blue * 0.65f).coerceIn(0f, 1f),
             alpha = 1f
         )
         lightColorScheme(
-            primary = darkenedAccent,
+            primary = accessiblePrimary,
             onPrimary = Color.White,
-            primaryContainer = darkenedAccent.copy(alpha = 0.14f),
-            onPrimaryContainer = darkenedAccent,
-            secondary = CobaltGlow,
+            primaryContainer = accessiblePrimary.copy(alpha = 0.12f),
+            onPrimaryContainer = JarvisDeepRed,
+            secondary = Color(0xFFD96A00),
             onSecondary = Color.White,
             secondaryContainer = LightHoloCard,
             onSecondaryContainer = TextPrimaryLight,
-            tertiary = EmeraldMatrix,
+            tertiary = Color(0xFF289C47),
             background = LightHoloBg,
             onBackground = TextPrimaryLight,
             surface = LightHoloSurface,
             onSurface = TextPrimaryLight,
             surfaceVariant = LightHoloCard,
             onSurfaceVariant = TextSecondaryLight,
-            outline = darkenedAccent.copy(alpha = 0.4f),
-            error = CrimsonReactor,
+            outline = accessiblePrimary.copy(alpha = 0.32f),
+            error = JarvisDeepRed,
             onError = Color.White
         )
     }

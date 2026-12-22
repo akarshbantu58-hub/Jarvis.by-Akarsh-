@@ -141,12 +141,15 @@ class JarvisRobolectricTests {
     }
 
     @Test
-    fun firebaseAiRepository_reportsLiveConnectionAndDefaultModel() {
+    fun firebaseAiRepository_reportsTruthfulInitialStatusAndNormalizesModels() {
         val repo = com.example.ai.FirebaseAiRepository()
-        assertTrue(repo.isFirebaseConnected)
+        org.junit.Assert.assertFalse(repo.isFirebaseConnected)
+        assertTrue(repo.connectionStatusLabel.contains("Unverified", ignoreCase = true))
         assertEquals("gemini-4-hydrogen", repo.selectedModel)
         repo.updateSelectedModel("gemini-3.5-flash-lite")
         assertEquals("gemini-3.5-flash-lite", repo.selectedModel)
+        repo.updateSelectedModel("gemini-4-argon")
+        assertTrue(repo.selectedModel != "gemini-4-argon")
     }
 
     @Test

@@ -16,10 +16,12 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import java.io.IOException
 
 private const val TAG = "FirebaseAiRepository"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val HEALTH_PING_TIMEOUT_MS = 18_000L
 private const val FALLBACK_MODEL_ID = "gemini-3.5-flash-lite"
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
@@ -43,12 +45,30 @@ private const val JARVIS_SYSTEM_INSTRUCTION =
         "Respect device privacy and security: never claim you bypassed passwords, biometrics, CAPTCHAs, or payments."
 
 /**
- * Production Firebase AI Logic implementation powered by Gemini with explicit
- * thinkingConfig, lazy model creation, streaming, and split-timeout failover.
+ * Repaired Firebase AI Logic repository:
+ * - No longer hardcodes isFirebaseConnected=true; reports truthful runtime connector status.
+ * - Sanitizes multi-turn chat history to prevent duplicate consecutive "user" turns (HTTP 400).
+ * - Filters unsupported model IDs automatically.
+ * - Uses explicit thinkingConfig, split-timeout failover, exponential backoff, and plain-language errors.
  */
-class FirebaseAiRepository : AiRepository {
-    override val isFirebaseConnected: Boolean = true
-    override val connectionStatusLabel: String = "Firebase AI Logic • Live Gemini"
+class FirebaseAiRepository(
+    private val credentialManager: SecureCredentialManager? = null
+) : AiRepository {
+
+    @Volatile
+    private var lastVerifiedHealthy: Boolean = false
+
+    @Volatile
+    private var statusMessage: String = "Unverified — run Test Connection"
+
+    @Volatile
+    private var diagnosticsCallback: ((success: Boolean, modelUsed: String, latencyMs: Long?, error: ClassifiedAiError?) -> Unit)? = null
+
+    override val isFirebaseConnected: Boolean
+        get() = lastVerifiedHealthy
+
+    override val connectionStatusLabel: String
+        get() = statusMessage
 
     @Volatile
     override var selectedModel: String = "gemini-4-hydrogen"
@@ -60,13 +80,19 @@ class FirebaseAiRepository : AiRepository {
         createModel(FALLBACK_MODEL_ID, ThinkingLevel.MINIMAL)
     }
 
+    fun attachDiagnosticsCallback(
+        callback: (success: Boolean, modelUsed: String, latencyMs: Long?, error: ClassifiedAiError?) -> Unit
+    ) {
+        diagnosticsCallback = callback
+    }
+
     override fun updateSelectedModel(modelId: String) {
-        selectedModel = modelId.ifBlank { "gemini-4-hydrogen" }
+        selectedModel = SupportedGeminiModels.normalizeModelId(modelId)
     }
 
     private fun thinkingLevelFor(modelName: String): ThinkingLevel = when (modelName) {
         "gemini-3.5-flash-lite" -> ThinkingLevel.MINIMAL
-        else -> ThinkingLevel.LOW // gemini-4-hydrogen, gemini-3.8-flash, gemini-4-argon reject MINIMAL with HTTP 400
+        else -> ThinkingLevel.LOW // gemini-4-hydrogen and gemini-3.8-flash reject MINIMAL with HTTP 400
     }
 
     private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel {
@@ -84,11 +110,14 @@ class FirebaseAiRepository : AiRepository {
     }
 
     private fun getPrimaryModel(): GenerativeModel = synchronized(modelCache) {
-        val modelId = selectedModel
+        val modelId = SupportedGeminiModels.normalizeModelId(selectedModel)
+        selectedModel = modelId
         modelCache.getOrPut(modelId) {
             createModel(modelId, thinkingLevelFor(modelId))
         }
     }
+
+    private fun hasInternet(): Boolean = credentialManager?.hasInternetConnection() ?: true
 
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) {
@@ -108,7 +137,7 @@ class FirebaseAiRepository : AiRepository {
     private suspend fun <T> runWithFallback(
         block: suspend (GenerativeModel, String) -> T
     ): T {
-        val primaryId = selectedModel
+        val primaryId = SupportedGeminiModels.normalizeModelId(selectedModel)
         val primary = getPrimaryModel()
         if (primaryId == FALLBACK_MODEL_ID) {
             return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel, FALLBACK_MODEL_ID) }
@@ -127,6 +156,58 @@ class FirebaseAiRepository : AiRepository {
             Log.w(TAG, "Primary model $primaryId hit transient failure; falling back to $FALLBACK_MODEL_ID", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel, FALLBACK_MODEL_ID) }
+    }
+
+    /**
+     * Real lightweight health check ping against Firebase AI Logic (never simulates success).
+     */
+    suspend fun pingLiveModel(): Result<Long> {
+        if (!hasInternet()) {
+            val err = IllegalStateException("No internet connection.")
+            recordFailure(ErrorRecoveryManager.classify(err, hasInternet = false))
+            return Result.failure(err)
+        }
+        val startedAt = System.currentTimeMillis()
+        return try {
+            val responseText = withTimeout(HEALTH_PING_TIMEOUT_MS) {
+                val model = getPrimaryModel()
+                val res = model.generateContent("Reply with OK.")
+                res.text.orEmpty()
+            }
+            val parsed = ResponseParser.parseText(responseText)
+            if (parsed.isFailure) {
+                val ex = parsed.exceptionOrNull() ?: IllegalStateException("Empty response.")
+                recordFailure(ErrorRecoveryManager.classify(ex, hasInternet = true))
+                Result.failure(ex)
+            } else {
+                val latency = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                recordSuccess(selectedModel, latency)
+                Result.success(latency)
+            }
+        } catch (ce: CancellationException) {
+            if (ce is TimeoutCancellationException) {
+                recordFailure(ErrorRecoveryManager.classify(ce, hasInternet = hasInternet()))
+                Result.failure(ce)
+            } else {
+                throw ce
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Health check ping failed", e)
+            recordFailure(ErrorRecoveryManager.classify(e, hasInternet = hasInternet()))
+            Result.failure(e)
+        }
+    }
+
+    private fun recordSuccess(modelUsed: String, latencyMs: Long?) {
+        lastVerifiedHealthy = true
+        statusMessage = "Connected • $modelUsed"
+        diagnosticsCallback?.invoke(true, modelUsed, latencyMs, null)
+    }
+
+    private fun recordFailure(error: ClassifiedAiError) {
+        lastVerifiedHealthy = false
+        statusMessage = "${error.status.label} • ${selectedModel}"
+        diagnosticsCallback?.invoke(false, selectedModel, null, error)
     }
 
     override suspend fun generateChatReply(
@@ -154,6 +235,25 @@ class FirebaseAiRepository : AiRepository {
         activeTaskSummary: String?,
         onPartialText: (String) -> Unit
     ): AiResult {
+        val validatedPrompt = RequestValidator.validatePrompt(prompt).getOrElse { err ->
+            return AiResult(
+                text = "AI Error: ${err.message}",
+                isSampleResponse = false,
+                modelUsed = selectedModel,
+                notice = err.message
+            )
+        }
+        if (!hasInternet()) {
+            val classified = ErrorRecoveryManager.classify(IOException("No internet"), hasInternet = false)
+            recordFailure(classified)
+            return AiResult(
+                text = "AI Error: ${classified.userMessage}",
+                isSampleResponse = false,
+                modelUsed = selectedModel,
+                notice = classified.userMessage
+            )
+        }
+
         val enrichedPrompt = buildString {
             appendLine("Respond in language locale: $languageCode")
             if (memoryContext.isNotBlank()) {
@@ -164,62 +264,77 @@ class FirebaseAiRepository : AiRepository {
                 appendLine("Currently active autonomous task: $activeTaskSummary")
             }
             appendLine()
-            append(prompt)
+            append(validatedPrompt)
         }
 
-        val chatHistory = history.takeLast(12).map { turn ->
+        // CRITICAL FIX: Sanitize history so consecutive user turns, leading model turns,
+        // and poisoned error messages can NEVER trigger HTTP 400 Invalid Argument errors.
+        val sanitizedTurns = RequestValidator.sanitizeHistory(history, validatedPrompt)
+        val chatHistory = sanitizedTurns.map { turn ->
             content(role = if (turn.role.equals("USER", ignoreCase = true)) "user" else "model") {
                 text(turn.text)
             }
         }
 
+        val startedAt = System.currentTimeMillis()
         return try {
             var modelUsed = selectedModel
-            val text = runWithFallback { model, id ->
-                modelUsed = id
-                val buffer = StringBuilder()
-                val chat = model.startChat(history = chatHistory)
-                chat.sendMessageStream(enrichedPrompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
-                        onPartialText(buffer.toString())
+            val rawText = ErrorRecoveryManager.withRetry(maxAttempts = 2) {
+                runWithFallback { model, id ->
+                    modelUsed = id
+                    val streamHandler = StreamingResponseHandler(onPartialText)
+                    val chat = model.startChat(history = chatHistory)
+                    chat.sendMessageStream(enrichedPrompt).collect { chunk ->
+                        streamHandler.append(chunk.text)
                     }
+                    streamHandler.finish()
                 }
-                buffer.toString().trim()
             }
-            if (text.isBlank()) {
+            val parsed = ResponseParser.parseText(rawText)
+            if (parsed.isFailure) {
+                val classified = ErrorRecoveryManager.classify(
+                    parsed.exceptionOrNull() ?: IllegalStateException("Empty response"),
+                    hasInternet = hasInternet()
+                )
+                recordFailure(classified)
                 AiResult(
-                    text = "I received an empty response from Gemini. Please try again.",
+                    text = "AI Error: ${classified.userMessage}",
                     isSampleResponse = false,
                     modelUsed = modelUsed,
-                    notice = "Empty response"
+                    notice = classified.technicalDetail
                 )
             } else {
+                val latency = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                recordSuccess(modelUsed, latency)
                 AiResult(
-                    text = text,
+                    text = parsed.getOrThrow(),
                     isSampleResponse = false,
                     modelUsed = modelUsed
                 )
             }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Chat generation timed out", e)
-            AiResult(
-                text = "Request timed out while contacting Gemini. Please try again.",
-                isSampleResponse = false,
-                modelUsed = selectedModel,
-                notice = "Timeout"
-            )
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            if (ce is TimeoutCancellationException) {
+                Log.e(TAG, "Chat generation timed out", ce)
+                val classified = ErrorRecoveryManager.classify(ce, hasInternet = hasInternet())
+                recordFailure(classified)
+                AiResult(
+                    text = "AI Error: ${classified.userMessage}",
+                    isSampleResponse = false,
+                    modelUsed = selectedModel,
+                    notice = classified.technicalDetail
+                )
+            } else {
+                throw ce
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Firebase AI chat generation failed", e)
-            val errMsg = e.localizedMessage ?: "Gemini request failed."
+            val classified = ErrorRecoveryManager.classify(e, hasInternet = hasInternet())
+            recordFailure(classified)
             AiResult(
-                text = "AI Error: $errMsg",
+                text = "AI Error: ${classified.userMessage}",
                 isSampleResponse = false,
                 modelUsed = selectedModel,
-                notice = errMsg
+                notice = classified.technicalDetail
             )
         }
     }
@@ -263,51 +378,73 @@ class FirebaseAiRepository : AiRepository {
     }
 
     private suspend fun generateSingleTurn(prompt: String): AiResult {
+        if (!hasInternet()) {
+            val classified = ErrorRecoveryManager.classify(IOException("No internet"), hasInternet = false)
+            recordFailure(classified)
+            return AiResult(
+                text = "AI Error: ${classified.userMessage}",
+                isSampleResponse = false,
+                modelUsed = selectedModel,
+                notice = classified.userMessage
+            )
+        }
+        val startedAt = System.currentTimeMillis()
         return try {
             var modelUsed = selectedModel
-            val text = runWithFallback { model, id ->
-                modelUsed = id
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
+            val rawText = ErrorRecoveryManager.withRetry(maxAttempts = 2) {
+                runWithFallback { model, id ->
+                    modelUsed = id
+                    val streamHandler = StreamingResponseHandler {}
+                    model.generateContentStream(prompt).collect { chunk ->
+                        streamHandler.append(chunk.text)
                     }
+                    streamHandler.finish()
                 }
-                buffer.toString().trim()
             }
-            if (text.isBlank()) {
+            val parsed = ResponseParser.parseText(rawText)
+            if (parsed.isFailure) {
+                val classified = ErrorRecoveryManager.classify(
+                    parsed.exceptionOrNull() ?: IllegalStateException("Empty response"),
+                    hasInternet = hasInternet()
+                )
+                recordFailure(classified)
                 AiResult(
-                    text = "Model returned an empty response. Please try again.",
+                    text = "AI Error: ${classified.userMessage}",
                     isSampleResponse = false,
                     modelUsed = modelUsed,
-                    notice = "Empty response"
+                    notice = classified.technicalDetail
                 )
             } else {
+                val latency = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                recordSuccess(modelUsed, latency)
                 AiResult(
-                    text = text,
+                    text = parsed.getOrThrow(),
                     isSampleResponse = false,
                     modelUsed = modelUsed
                 )
             }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Single-turn generation timed out", e)
-            AiResult(
-                text = "Generation timed out. Please try again.",
-                isSampleResponse = false,
-                modelUsed = selectedModel,
-                notice = "Timeout"
-            )
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            if (ce is TimeoutCancellationException) {
+                val classified = ErrorRecoveryManager.classify(ce, hasInternet = hasInternet())
+                recordFailure(classified)
+                AiResult(
+                    text = "AI Error: ${classified.userMessage}",
+                    isSampleResponse = false,
+                    modelUsed = selectedModel,
+                    notice = classified.technicalDetail
+                )
+            } else {
+                throw ce
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Firebase AI tool generation failed", e)
-            val errMsg = e.localizedMessage ?: "Generation failed."
+            val classified = ErrorRecoveryManager.classify(e, hasInternet = hasInternet())
+            recordFailure(classified)
             AiResult(
-                text = "AI Error: $errMsg",
+                text = "AI Error: ${classified.userMessage}",
                 isSampleResponse = false,
                 modelUsed = selectedModel,
-                notice = errMsg
+                notice = classified.technicalDetail
             )
         }
     }

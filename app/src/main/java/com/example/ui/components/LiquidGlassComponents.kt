@@ -156,46 +156,46 @@ fun LiquidGlassBackdrop(
                 )
             )
 
-            // Soft electric cyan upper aura
+            // Soft primary red ambient upper bloom
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         accent.copy(alpha = 0.14f),
                         Color.Transparent
                     ),
-                    center = Offset(w * (0.22f + drift * 0.18f), h * 0.16f),
+                    center = Offset(w * (0.24f + drift * 0.16f), h * 0.14f),
                     radius = w * 0.72f
                 ),
                 radius = w * 0.72f,
-                center = Offset(w * (0.22f + drift * 0.18f), h * 0.16f)
+                center = Offset(w * (0.24f + drift * 0.16f), h * 0.14f)
             )
 
-            // Soft violet ambient bloom
+            // Soft solar orange/amber bloom
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF7C3AED).copy(alpha = 0.13f),
+                        Color(0xFFFF8A24).copy(alpha = 0.12f),
                         Color.Transparent
                     ),
-                    center = Offset(w * (0.82f - drift * 0.16f), h * 0.34f),
+                    center = Offset(w * (0.80f - drift * 0.14f), h * 0.30f),
                     radius = w * 0.68f
                 ),
                 radius = w * 0.68f,
-                center = Offset(w * (0.82f - drift * 0.16f), h * 0.34f)
+                center = Offset(w * (0.80f - drift * 0.14f), h * 0.30f)
             )
 
-            // Subtle cobalt bottom horizon glow
+            // Subtle deep crimson bottom horizon depth
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF2563EB).copy(alpha = 0.11f),
+                        Color(0xFFA81724).copy(alpha = 0.12f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.50f, h * 0.92f),
-                    radius = w * 0.75f
+                    center = Offset(w * 0.50f, h * 0.94f),
+                    radius = w * 0.78f
                 ),
-                radius = w * 0.75f,
-                center = Offset(w * 0.50f, h * 0.92f)
+                radius = w * 0.78f,
+                center = Offset(w * 0.50f, h * 0.94f)
             )
         }
         content()
@@ -219,9 +219,9 @@ fun GlassCard(
     val borderBrush = if (highlightBorder) {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.50f),
+                Color.White.copy(alpha = 0.42f),
                 accent.copy(alpha = 0.78f),
-                Color(0xFFA855F7).copy(alpha = 0.52f)
+                Color(0xFFFF8A24).copy(alpha = 0.55f)
             )
         )
     } else {
@@ -287,9 +287,9 @@ fun GlassButton(
         )
         primary -> Brush.horizontalGradient(
             listOf(
-                accent.copy(alpha = 0.92f),
-                Color(0xFF3B82F6).copy(alpha = 0.92f),
-                Color(0xFF8B5CF6).copy(alpha = 0.90f)
+                Color(0xFFA81724).copy(alpha = 0.95f),
+                accent.copy(alpha = 0.95f),
+                Color(0xFFFF8A24).copy(alpha = 0.92f)
             )
         )
         else -> Brush.verticalGradient(
@@ -362,9 +362,9 @@ fun GlassNavigationBar(
                 1.dp,
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.36f),
-                        accent.copy(alpha = 0.30f),
-                        Color(0xFFA855F7).copy(alpha = 0.26f)
+                        Color.White.copy(alpha = 0.32f),
+                        accent.copy(alpha = 0.34f),
+                        Color(0xFFFF8A24).copy(alpha = 0.28f)
                     )
                 )
             ),
@@ -693,7 +693,7 @@ fun VoiceWaveform(
         val amp = smoothLevel.value
 
         val gradient = Brush.horizontalGradient(
-            listOf(primary, Color(0xFF38BDF8), secondary, Color(0xFFA855F7), Color.White)
+            listOf(Color(0xFFA81724), primary, secondary, Color(0xFFFFB347), Color.White)
         )
 
         for (i in 0 until barCount) {

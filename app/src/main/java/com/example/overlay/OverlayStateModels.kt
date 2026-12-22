@@ -6,27 +6,31 @@ import com.example.settings.AssistantLanguage
 import kotlin.math.roundToInt
 
 /**
- * Exact Gemini-inspired color palette for the JARVIS floating capsule overlay.
+ * Red & Orange Liquid Glass palette for the JARVIS compact floating capsule overlay.
  */
 object OverlayPalette {
-    val Background = Color(0xFF080B12)
-    val Capsule = Color(0xFF111722)
-    val PrimaryBlue = Color(0xFF168CFF)
-    val Cyan = Color(0xFF36D5FF)
-    val TextSecondary = Color(0xFFA9BCD6)
+    val Background = Color(0xFF0A0A0D)
+    val Capsule = Color(0xFF15151B)
+    val PrimaryRed = Color(0xFFFF3B30)
+    val DeepRed = Color(0xFFA81724)
+    val PrimaryOrange = Color(0xFFFF8A24)
+    val Amber = Color(0xFFFFB347)
+    val TextSecondary = Color(0xFFA6A6B0)
     val TextPrimary = Color(0xFFFFFFFF)
 
-    // Backwards-compatible aliases used by setup previews
+    // Backwards-compatible aliases used by existing overlay composables & previews
     val MainSurface = Capsule
-    val ElectricBlue = PrimaryBlue
-    val Glow = Color(0xFF65C9FF)
+    val PrimaryBlue = PrimaryRed
+    val ElectricBlue = PrimaryRed
+    val Cyan = PrimaryOrange
+    val Glow = Amber
 
     val GlassTopHighlight = Color(0x30FFFFFF)
-    val GlassButtonBg = Color(0x241B2638)
-    val GlassButtonBorder = Color(0x3866B3FF)
+    val GlassButtonBg = Color(0x28221A1B)
+    val GlassButtonBorder = Color(0x40FF8A24)
     val GlassDivider = Color(0x24FFFFFF)
-    val ErrorAccent = Color(0xFFFF6B8A)
-    val ApprovalAccent = Color(0xFFFFB547)
+    val ErrorAccent = Color(0xFFFF5A52)
+    val ApprovalAccent = Color(0xFFFFB347)
 }
 
 enum class OverlayMode {

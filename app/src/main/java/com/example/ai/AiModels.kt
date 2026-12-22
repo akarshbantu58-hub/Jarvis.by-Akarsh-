@@ -29,22 +29,22 @@ object SupportedGeminiModels {
         GeminiModelOption(
             id = "gemini-4-hydrogen",
             displayName = "Gemini 4 Hydrogen",
-            description = "Flagship efficiency model for reasoning, multimodal, and task planning."
+            description = "Default efficiency model for chat, reasoning, multimodal, and task planning."
         ),
         GeminiModelOption(
             id = "gemini-3.5-flash-lite",
             displayName = "Gemini 3.5 Flash-Lite",
-            description = "Ultra-fast low-latency model ideal for 4GB RAM devices and quick replies."
+            description = "Ultra-fast low-latency model ideal for 4GB RAM tablets and quick replies."
         ),
         GeminiModelOption(
             id = "gemini-3.8-flash",
             displayName = "Gemini 3.8 Flash",
             description = "Balanced general intelligence and multimodal understanding."
-        ),
-        GeminiModelOption(
-            id = "gemini-4-argon",
-            displayName = "Gemini 4 Argon",
-            description = "Deep reasoning model for complex coding, math, and multi-step planning."
         )
     )
+
+    fun normalizeModelId(requested: String): String {
+        val trimmed = requested.trim()
+        return if (catalog.any { it.id == trimmed }) trimmed else "gemini-4-hydrogen"
+    }
 }

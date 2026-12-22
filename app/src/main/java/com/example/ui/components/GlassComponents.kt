@@ -122,15 +122,15 @@ fun SiriEdgeGlowFrame(
                 drawContent()
                 if (glowAlpha > 0.01f) {
                     val palette = when (coreState) {
-                        JarvisCoreState.ERROR -> listOf(errorColor, Color(0xFFFF7043), errorColor)
-                        JarvisCoreState.SUCCESS -> listOf(Color(0xFF38BDF8), primary, Color.White, primary)
+                        JarvisCoreState.ERROR -> listOf(errorColor, Color(0xFFA81724), errorColor)
+                        JarvisCoreState.SUCCESS -> listOf(Color(0xFFFF8A24), Color(0xFFFFB347), Color.White, Color(0xFFFF3B30))
                         else -> listOf(
-                            primary,
-                            Color(0xFF38BDF8),
-                            Color(0xFF6366F1),
-                            Color(0xFFA855F7),
+                            Color(0xFFFF3B30),
+                            Color(0xFFA81724),
+                            Color(0xFFFF8A24),
+                            Color(0xFFFFB347),
                             Color(0xFFFFFFFF),
-                            primary
+                            Color(0xFFFF3B30)
                         )
                     }
                     val cx = size.width / 2f

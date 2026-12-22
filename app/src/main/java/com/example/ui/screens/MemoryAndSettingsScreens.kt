@@ -66,6 +66,7 @@ import com.example.settings.AssistantLanguage
 import com.example.settings.ListeningMode
 import com.example.settings.ThemeMode
 import com.example.ui.JarvisViewModel
+import com.example.ui.components.ConnectionStatusCard
 import com.example.ui.components.FirebaseNoticeBanner
 import com.example.ui.components.JarvisGlassCard
 
@@ -218,7 +219,9 @@ fun SettingsHubScreen(
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenVoiceSetup: () -> Unit = {},
-    onOpenOAuth: () -> Unit = {}
+    onOpenOAuth: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    onOpenAbout: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -227,11 +230,12 @@ fun SettingsHubScreen(
     val statuses by viewModel.permissionStatuses.collectAsStateWithLifecycle()
     val wakeRunning by viewModel.wakeServiceRunning.collectAsStateWithLifecycle()
     val overlayActive by viewModel.overlayActive.collectAsStateWithLifecycle()
+    val aiDiagnostics by viewModel.aiDiagnostics.collectAsStateWithLifecycle()
 
     var nameField by remember(settings.preferredName) { mutableStateOf(settings.preferredName) }
     var wakePhraseField by remember(settings.wakePhrase) { mutableStateOf(settings.wakePhrase) }
     var diagReport by remember { mutableStateOf(viewModel.buildDiagnosticReport()) }
-    var customHex by remember { mutableStateOf("FF00E5FF") }
+    var customHex by remember { mutableStateOf("FFFF3B30") }
 
     Column(
         modifier = Modifier
@@ -258,13 +262,19 @@ fun SettingsHubScreen(
                     OutlinedButton(onClick = onOpenAccessibility) { Text("Accessibility") }
                     OutlinedButton(onClick = onOpenOverlay) { Text("Floating Orb") }
                     OutlinedButton(onClick = onOpenVoiceSetup) { Text("Offline Voice") }
+                    OutlinedButton(onClick = onOpenNotifications, modifier = Modifier.testTag("settings_open_notifications_btn")) { Text("Notifications") }
+                    OutlinedButton(onClick = onOpenAbout, modifier = Modifier.testTag("settings_open_about_btn")) { Text("About & Play") }
                     OutlinedButton(onClick = { viewModel.openDefaultAssistantSettings(context) }) { Text("Default Assistant") }
                 }
             }
 
-            // AI & Gemini Model Selection
-            JarvisGlassCard(highlightBorder = true) {
-                Text("Firebase AI Logic • Live Gemini", style = MaterialTheme.typography.titleMedium)
+            // Live AI Connector & Gemini Model Selection
+            ConnectionStatusCard(
+                diagnostics = aiDiagnostics,
+                onTestConnection = { viewModel.testAiConnection() }
+            )
+            JarvisGlassCard(highlightBorder = aiDiagnostics.isHealthy) {
+                Text("AI Connector • Gemini Models", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(6.dp))
                 FirebaseNoticeBanner()
                 Spacer(modifier = Modifier.height(8.dp))

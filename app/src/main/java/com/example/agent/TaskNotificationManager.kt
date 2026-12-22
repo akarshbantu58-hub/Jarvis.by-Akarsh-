@@ -42,6 +42,15 @@ class TaskNotificationManager(private val context: Context) {
         if (task.status == AgentTaskStatus.RUNNING) {
             builder.setProgress(100, (task.progressFraction * 100).toInt(), false)
         }
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently at runtime; skip notification safely.
+        }
     }
 }

@@ -102,7 +102,22 @@ class AppContainer(context: Context) {
     val deviceInfoProvider by lazy { DeviceInfoProvider(appContext) }
     val installedAppsProvider by lazy { InstalledAppsProvider(appContext) }
 
-    val aiRepository: AiRepository by lazy { FirebaseAiRepository() }
+    val aiCredentialManager by lazy { com.example.ai.SecureCredentialManager(appContext) }
+    private val firebaseAiRepository by lazy { FirebaseAiRepository(aiCredentialManager) }
+    val aiRepository: AiRepository by lazy { firebaseAiRepository }
+    val aiProvider: com.example.ai.AIProvider by lazy { com.example.ai.GeminiProvider(firebaseAiRepository) }
+    val aiConnectorManager by lazy {
+        val manager = com.example.ai.AIConnectorManager(
+            provider = aiProvider,
+            credentials = aiCredentialManager,
+            healthChecker = com.example.ai.ConnectionHealthChecker(aiProvider, aiCredentialManager)
+        )
+        firebaseAiRepository.attachDiagnosticsCallback { success, modelUsed, latencyMs, error ->
+            if (success) manager.recordSuccess(modelUsed, latencyMs)
+            else if (error != null) manager.recordFailure(error)
+        }
+        manager
+    }
 
     val accessibilityController by lazy { AccessibilityController() }
     val appNavigator by lazy { AppNavigator(appContext, installedAppsProvider, accessibilityController) }
@@ -333,6 +348,11 @@ class AppContainer(context: Context) {
             threadId = conversationId,
             title = trimmed.take(42)
         )
+        // Fetch prior history BEFORE saving current user prompt to avoid duplicate consecutive "user" turns
+        val priorHistory = memoryRepository.chatMessages.first()
+            .filter { it.conversationId == conversationId }
+            .takeLast(14)
+            .map { ChatTurn(role = it.role, text = it.text) }
         memoryRepository.addChatMessage("USER", trimmed, conversationId = conversationId)
         _coreState.value = JarvisCoreState.THINKING
 
@@ -381,9 +401,7 @@ class AppContainer(context: Context) {
                 val activeSummary = multiTaskEngine.activeTask.value?.let {
                     "${it.instruction} [${it.status.name}]"
                 }
-                val recentHistory = memoryRepository.chatMessages.first().filter { it.conversationId == conversationId }.takeLast(12).map {
-                    ChatTurn(role = it.role, text = it.text)
-                }
+                val recentHistory = priorHistory
                 _streamingReply.value = ""
                 val repo = aiRepository
                 val aiResult = if (repo is FirebaseAiRepository) {

@@ -67,10 +67,10 @@ fun AnimatedAIOrb(
     val errorColor = MaterialTheme.colorScheme.error
 
     val targetAccent = when (state) {
-        JarvisCoreState.ERROR -> errorColor
+        JarvisCoreState.ERROR -> Color(0xFFFF453A)
         JarvisCoreState.EXECUTING -> secondaryColor
-        JarvisCoreState.SUCCESS -> Color(0xFF38BDF8)
-        JarvisCoreState.THINKING -> Color(0xFF818CF8)
+        JarvisCoreState.SUCCESS -> Color(0xFFFFB347)
+        JarvisCoreState.THINKING -> Color(0xFFFF8A24)
         else -> primaryColor
     }
     val activeColor by animateColorAsState(
@@ -190,14 +190,14 @@ fun AnimatedAIOrb(
                     Color.Transparent
                 )
                 JarvisCoreState.SUCCESS -> listOf(
-                    Color(0xFF38BDF8).copy(alpha = 0.44f),
-                    Color.White.copy(alpha = 0.18f),
+                    Color(0xFFFFB347).copy(alpha = 0.44f),
+                    Color.White.copy(alpha = 0.20f),
                     Color.Transparent
                 )
                 else -> listOf(
-                    activeColor.copy(alpha = 0.34f + audioBoost),
-                    Color(0xFF3B82F6).copy(alpha = 0.22f),
-                    Color(0xFFA855F7).copy(alpha = 0.14f),
+                    activeColor.copy(alpha = 0.38f + audioBoost),
+                    Color(0xFFFF8A24).copy(alpha = 0.24f),
+                    Color(0xFFA81724).copy(alpha = 0.16f),
                     Color.Transparent
                 )
             }
@@ -232,12 +232,13 @@ fun AnimatedAIOrb(
                     listOf(errorColor, Color(0xFFFF7043), Color(0xFFFFB4AB), errorColor)
                 } else {
                     listOf(
-                        activeColor,
-                        Color(0xFF38BDF8),
-                        Color(0xFF6366F1),
-                        Color(0xFFA855F7),
+                        Color(0xFFA81724),
+                        Color(0xFFFF3B30),
+                        Color(0xFFFF8A24),
+                        Color(0xFFFFB347),
                         Color.White,
-                        activeColor
+                        Color(0xFFFF3B30),
+                        Color(0xFFA81724)
                     )
                 }
                 drawCircle(
@@ -273,9 +274,9 @@ fun AnimatedAIOrb(
                         val lobeCenter = Offset(center.x + (maxRadius * (0.14f + audioBoost * 0.35f)), center.y)
                         val lobeColor = when {
                             state == JarvisCoreState.ERROR -> errorColor
-                            i == 0 -> activeColor
-                            i == 1 -> Color(0xFF3B82F6)
-                            i == 2 -> Color(0xFFA855F7)
+                            i == 0 -> Color(0xFFFF3B30)
+                            i == 1 -> Color(0xFFFF8A24)
+                            i == 2 -> Color(0xFFFFB347)
                             else -> Color.White
                         }
                         drawCircle(
@@ -320,7 +321,7 @@ fun AnimatedAIOrb(
                 drawPath(
                     path = path,
                     brush = Brush.horizontalGradient(
-                        listOf(activeColor, Color.White, Color(0xFFA855F7))
+                        listOf(Color(0xFFA81724), Color(0xFFFF3B30), Color(0xFFFFB347), Color.White)
                     ),
                     style = Stroke(width = 3.5f, cap = StrokeCap.Round),
                     alpha = 0.85f
@@ -387,7 +388,7 @@ fun AnimatedAIOrb(
                     style = Stroke(width = 5.5f)
                 )
                 drawArc(
-                    brush = Brush.sweepGradient(listOf(activeColor, Color(0xFFA855F7), Color.White)),
+                    brush = Brush.sweepGradient(listOf(Color(0xFFA81724), Color(0xFFFF3B30), Color(0xFFFF8A24), Color(0xFFFFB347), Color.White)),
                     startAngle = -90f,
                     sweepAngle = taskProgress.coerceIn(0.08f, 1f) * 360f,
                     useCenter = false,

@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.JarvisApplication
 import com.example.accessibility.ScreenSnapshot
+import com.example.ai.ConnectionDiagnostics
 import com.example.ai.SmartAiToolType
 import com.example.agent.AgentApprovalRequest
 import com.example.agent.AgentProgressSnapshot
@@ -69,6 +70,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val streamingReply: StateFlow<String> = container.streamingReply
     val isFirebaseConnected: Boolean get() = container.aiRepository.isFirebaseConnected
     val aiStatusLabel: String get() = container.aiRepository.connectionStatusLabel
+    val aiDiagnostics: StateFlow<ConnectionDiagnostics> = container.aiConnectorManager.diagnostics
+    fun testAiConnection() {
+        viewModelScope.launch { container.aiConnectorManager.testConnection() }
+    }
     val isSpeaking: StateFlow<Boolean> = container.speechController.isSpeaking
     val neuralAudioLevel: StateFlow<Float> = container.speechController.audioLevel
     val neuralVoiceStatus: StateFlow<VoiceModelStatus> = container.voiceModelManager.status
