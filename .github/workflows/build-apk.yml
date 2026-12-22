@@ -19,6 +19,12 @@ jobs:
     name: Test, Lint, Verify & Build JARVIS APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # Robolectric downloads Android SDK jars at test runtime. Use Maven Central's
+      # canonical endpoint rather than the repo1 hostname that failed in Run #16.
+      JAVA_TOOL_OPTIONS: >-
+        -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+        -Drobolectric.dependency.repo.id=central
 
     steps:
       - name: Checkout source
