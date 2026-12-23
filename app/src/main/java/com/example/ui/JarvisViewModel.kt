@@ -353,6 +353,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             onResult = { spoken ->
                 sendCommand(spoken, speakReply = true)
             },
+            onNoMatch = { tip ->
+                container.setCoreState(JarvisCoreState.IDLE)
+                container.updateAvatarReaction("Didn't catch that", AvatarMood.IDLE)
+                _statusBanner.value = tip
+                if (settings.value.wakeWordEnabled) {
+                    WakeWordService.resumeListening(getApplication())
+                }
+            },
             onError = { err ->
                 container.recordError(err)
                 if (settings.value.wakeWordEnabled) {

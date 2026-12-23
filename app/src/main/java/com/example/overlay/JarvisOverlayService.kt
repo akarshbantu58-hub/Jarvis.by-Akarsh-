@@ -576,6 +576,19 @@ class JarvisOverlayService : Service() {
                     _uiState.update { it.copy(transcript = spoken) }
                     executeCommand(spoken)
                 },
+                onNoMatch = { tip ->
+                    _uiState.update {
+                        it.copy(
+                            visualState = OverlayVisualState.IDLE,
+                            statusLabel = "Ready",
+                            errorMessage = null,
+                            latestReactionLabel = "Didn't catch that",
+                            micAudioLevel = 0f
+                        )
+                    }
+                    app.container.setCoreState(JarvisCoreState.IDLE)
+                    resumeWakeWordIfEnabled()
+                },
                 onError = { err ->
                     _uiState.update {
                         it.copy(
