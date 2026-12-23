@@ -50,6 +50,7 @@ import com.example.tools.CalculatorEngine
 import com.example.tools.DocumentPreview
 import com.example.tools.TimerState
 import com.example.tools.WeatherReport
+import com.example.ui.components.AvatarMood
 import com.example.wakeword.WakeWordService
 import com.example.wakeword.WakeWordState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.Eagerly, JarvisSettings())
 
     val coreState: StateFlow<JarvisCoreState> = container.coreState
+    val avatarMood: StateFlow<AvatarMood> = container.avatarMood
+    val lastReactionText: StateFlow<String> = container.lastReactionText
     val streamingReply: StateFlow<String> = container.streamingReply
     val isFirebaseConnected: Boolean get() = container.aiRepository.isFirebaseConnected
     val aiStatusLabel: String get() = container.aiRepository.connectionStatusLabel
@@ -74,7 +77,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun testAiConnection() {
         viewModelScope.launch { container.aiConnectorManager.testConnection() }
     }
-    val isSpeaking: StateFlow<Boolean> = container.speechController.isSpeaking
+    val isSpeaking: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
+        container.speechController.isSpeaking,
+        container.ttsEngine.isSpeaking,
+        container.elevenLabsPlaybackController.isPlaying
+    ) { neural, system, eleven -> neural || system || eleven }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val neuralAudioLevel: StateFlow<Float> = container.speechController.audioLevel
     val neuralVoiceStatus: StateFlow<VoiceModelStatus> = container.voiceModelManager.status
     val installedNeuralModel: StateFlow<InstalledVoiceModelInfo?> = container.voiceModelManager.installedModel
@@ -362,6 +370,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun stopSpeaking() {
         container.speechController.stop()
         container.ttsEngine.stop()
+        container.elevenLabsTtsManager.stop()
         container.setCoreState(JarvisCoreState.IDLE)
     }
 

@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -50,6 +51,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.JarvisViewModel
+import com.example.ui.components.AvatarShape
+import com.example.ui.components.AvatarSize
+import com.example.ui.components.FloatingBouncingAvatarOverlay
 import com.example.ui.components.GlassNavDestination
 import com.example.ui.components.GlassNavigationBar
 import com.example.ui.components.LiquidGlassBackdrop
@@ -127,6 +131,11 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
     val navController = rememberNavController()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val coreState by viewModel.coreState.collectAsStateWithLifecycle()
+    val avatarMood by viewModel.avatarMood.collectAsStateWithLifecycle()
+    val lastReactionText by viewModel.lastReactionText.collectAsStateWithLifecycle()
+    val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
+    val isListening by viewModel.isVoiceListening.collectAsStateWithLifecycle()
+    val voiceRms by viewModel.voiceRmsLevel.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val openChatRequest by viewModel.openChatRequest.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -383,6 +392,30 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                     )
                                 }
                                 composable<JarvisRoute.TaskDetail> { TaskDetailScreen(viewModel) }
+                            }
+
+                            val isChatScreen = currentDest?.hasRoute<JarvisRoute.Chat>() == true
+                            if (!isFullBleedIntro && !isChatScreen) {
+                                FloatingBouncingAvatarOverlay(
+                                    mood = avatarMood,
+                                    reactionText = lastReactionText,
+                                    audioLevel = when {
+                                        isListening -> voiceRms
+                                        isSpeaking -> 0.55f
+                                        else -> 0f
+                                    },
+                                    avatarSize = AvatarSize.MD,
+                                    avatarShape = AvatarShape.SQUIRCLE,
+                                    draggable = true,
+                                    onAvatarTap = {
+                                        navController.navigate(JarvisRoute.Chat) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 16.dp, bottom = 14.dp)
+                                )
                             }
                         }
                     }

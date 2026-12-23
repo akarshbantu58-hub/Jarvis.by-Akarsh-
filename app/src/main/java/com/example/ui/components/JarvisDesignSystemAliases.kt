@@ -97,21 +97,34 @@ fun LiquidGlassButton(
     primary: Boolean = true,
     enabled: Boolean = true,
     testTag: String? = null
-) = LiquidGlassButton(
-    onClick = onClick,
-    modifier = modifier,
-    primary = primary,
-    enabled = enabled,
-    testTag = testTag
 ) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = if (primary) Color.White else MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
+    if (primary) {
+        RainbowGlowButton(
+            text = text,
+            onClick = onClick,
+            modifier = modifier,
+            leadingIcon = null,
+            enabled = enabled,
+            testTag = testTag
+        )
+    } else {
+        LiquidGlassButton(
+            onClick = onClick,
+            modifier = modifier,
+            primary = false,
+            enabled = enabled,
+            testTag = testTag
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 @Composable

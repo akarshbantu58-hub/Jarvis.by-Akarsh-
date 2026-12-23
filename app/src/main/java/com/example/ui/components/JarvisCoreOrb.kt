@@ -328,21 +328,36 @@ fun AnimatedAIOrb(
                 )
             }
 
-            // 7. Orbiting subtle light particles (THINKING / LISTENING / ACTIVATING)
+            // 7. Bioluminescent starburst light rays & spark particles (THINKING / LISTENING / ACTIVATING / EXECUTING)
             if (effective != AnimationIntensity.LOW &&
-                (state == JarvisCoreState.THINKING || state == JarvisCoreState.LISTENING || state == JarvisCoreState.ACTIVATING)
+                (state == JarvisCoreState.THINKING ||
+                    state == JarvisCoreState.LISTENING ||
+                    state == JarvisCoreState.ACTIVATING ||
+                    state == JarvisCoreState.EXECUTING)
             ) {
-                val count = if (state == JarvisCoreState.THINKING) 10 else 6
-                val orbitR = maxRadius * 0.89f
+                val count = if (state == JarvisCoreState.THINKING || state == JarvisCoreState.EXECUTING) 56 else 36
+                val innerR = maxRadius * 0.34f
                 for (i in 0 until count) {
-                    val rad = Math.toRadians((rotationAngle * 1.4) + i * (360.0 / count))
-                    val px = center.x + (orbitR * cos(rad)).toFloat()
-                    val py = center.y + (orbitR * sin(rad)).toFloat()
-                    val dotColor = if (i % 2 == 0) Color.White else activeColor
+                    val deg = (rotationAngle * 0.65) + i * (360.0 / count)
+                    val rad = Math.toRadians(deg)
+                    val pulse = 0.55f + 0.45f * abs(sin(Math.toRadians(rotationAngle * 2.1 + i * 29.0)).toFloat())
+                    val endR = maxRadius * (0.64f + 0.28f * pulse)
+                    val cosA = cos(rad).toFloat()
+                    val sinA = sin(rad).toFloat()
+                    val sparkColor = if (i % 3 == 0) Color.White else Color(0xFFD6E9FF)
+                    if (i % 2 == 0) {
+                        drawLine(
+                            color = sparkColor.copy(alpha = 0.52f * pulse),
+                            start = Offset(center.x + cosA * innerR, center.y + sinA * innerR),
+                            end = Offset(center.x + cosA * endR, center.y + sinA * endR),
+                            strokeWidth = if (i % 6 == 0) 2.2f else 1.3f,
+                            cap = StrokeCap.Round
+                        )
+                    }
                     drawCircle(
-                        color = dotColor.copy(alpha = 0.78f),
-                        radius = if (state == JarvisCoreState.THINKING) 4.2f else 3.2f,
-                        center = Offset(px, py)
+                        color = Color.White.copy(alpha = 0.82f * pulse),
+                        radius = if (i % 5 == 0) 2.6f else 1.6f,
+                        center = Offset(center.x + cosA * (endR + 4f), center.y + sinA * (endR + 4f))
                     )
                 }
             }

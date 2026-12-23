@@ -24,6 +24,7 @@ import com.example.MainActivity
 import com.example.SiriInvocationActivity
 import com.example.core.JarvisCoreState
 import com.example.notifications.JarvisNotificationManager
+import com.example.ui.components.AvatarMood
 import com.example.wakeword.WakeWordService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -270,9 +271,22 @@ class JarvisOverlayService : Service() {
                 container.speechController.isSpeaking.collectLatest { refreshVisualState() }
             }
             launch {
+                container.elevenLabsPlaybackController.isPlaying.collectLatest { refreshVisualState() }
+            }
+            launch {
                 container.ttsEngine.isSpeaking.collectLatest { sysSpeaking ->
                     _uiState.update { it.copy(isSystemTtsSpeaking = sysSpeaking) }
                     refreshVisualState()
+                }
+            }
+            launch {
+                container.avatarMood.collectLatest { mood ->
+                    _uiState.update { it.copy(avatarMood = mood) }
+                }
+            }
+            launch {
+                container.lastReactionText.collectLatest { label ->
+                    _uiState.update { it.copy(latestReactionLabel = label) }
                 }
             }
             launch {
@@ -348,7 +362,9 @@ class JarvisOverlayService : Service() {
         val legacyTask = c.multiTaskEngine.activeTask.value
         val agentSnapshot = c.agentTaskManager.progressSnapshot.value
         val isListening = c.voiceCommandEngine.isListening.value
-        val isSpeaking = c.speechController.isSpeaking.value || c.ttsEngine.isSpeaking.value
+        val isSpeaking = c.speechController.isSpeaking.value ||
+            c.ttsEngine.isSpeaking.value ||
+            c.elevenLabsPlaybackController.isPlaying.value
         val core = c.coreState.value
 
         val hasApproval = legacyApproval != null || agentApproval != null
@@ -398,10 +414,25 @@ class JarvisOverlayService : Service() {
             }
         }
 
+        val computedMood = when (mapped) {
+            OverlayVisualState.LISTENING -> AvatarMood.LISTENING
+            OverlayVisualState.SPEAKING -> AvatarMood.SPEAKING
+            OverlayVisualState.THINKING -> AvatarMood.THINKING
+            OverlayVisualState.EXECUTING -> AvatarMood.TECH
+            OverlayVisualState.WAITING_APPROVAL -> AvatarMood.SURPRISED
+            OverlayVisualState.ERROR -> AvatarMood.ERROR
+            OverlayVisualState.IDLE -> {
+                val reaction = c.lastReactionText.value.ifBlank { _uiState.value.responseText }
+                val textMood = AvatarMood.fromText(reaction)
+                if (textMood != AvatarMood.IDLE) textMood else c.avatarMood.value
+            }
+        }
+
         _uiState.update { current ->
             current.copy(
                 visualState = mapped,
                 statusLabel = OverlayBoundsMath.statusLabelFor(mapped),
+                avatarMood = computedMood,
                 taskLabel = taskLabel,
                 taskProgress = taskProgress,
                 approvalSource = approvalSource,
@@ -489,6 +520,7 @@ class JarvisOverlayService : Service() {
         app.container.voiceCommandEngine.stopListening()
         app.container.speechController.stop()
         app.container.ttsEngine.stop()
+        app.container.elevenLabsTtsManager.stop()
         resumeWakeWordIfEnabled()
         teardownOverlay()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -507,9 +539,12 @@ class JarvisOverlayService : Service() {
     private fun handleMicTap() {
         val c = app.container
         when {
-            c.speechController.isSpeaking.value || c.ttsEngine.isSpeaking.value -> {
+            c.speechController.isSpeaking.value ||
+                c.ttsEngine.isSpeaking.value ||
+                c.elevenLabsPlaybackController.isPlaying.value -> {
                 c.speechController.stop()
                 c.ttsEngine.stop()
+                c.elevenLabsTtsManager.stop()
                 return
             }
             c.voiceCommandEngine.isListening.value -> {
@@ -767,8 +802,9 @@ class JarvisOverlayService : Service() {
         // Never use MATCH_PARENT width — keep capsule strictly proportional (~62% compact, ~70% expanded)
         val widthPx = OverlayBoundsMath.computeCapsuleWidthPx(safe, density, mode)
         val estimatedHeightPx = when (mode) {
-            OverlayMode.COMPACT_CAPSULE, OverlayMode.COMPACT_INPUT -> (76 * density).roundToInt()
-            OverlayMode.EXPANDED_CAPSULE -> (220 * density).roundToInt()
+            OverlayMode.COMPACT_CAPSULE -> (156 * density).roundToInt()
+            OverlayMode.COMPACT_INPUT -> (76 * density).roundToInt()
+            OverlayMode.EXPANDED_CAPSULE -> (240 * density).roundToInt()
             OverlayMode.QUICK_SETTINGS -> (260 * density).roundToInt()
         }
         val baseDesiredY = if (mode == OverlayMode.COMPACT_INPUT) {

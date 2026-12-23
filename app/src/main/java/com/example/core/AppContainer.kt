@@ -58,6 +58,7 @@ import com.example.tools.FileAssistantTool
 import com.example.tools.NotesRepository
 import com.example.tools.RemindersRepository
 import com.example.tools.TimerController
+import com.example.ui.components.AvatarMood
 import com.example.tools.WeatherService
 import com.example.voice.AudioPlayer
 import com.example.voice.JarvisVoiceEngine
@@ -68,11 +69,15 @@ import com.example.voice.VoiceModelManager
 import com.example.voice.VoiceSettings
 import com.example.wakeword.WakeWordEngine
 import com.example.wakeword.WakeWordService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 enum class JarvisCoreState {
     IDLE,
@@ -87,6 +92,7 @@ enum class JarvisCoreState {
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+    private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val settingsRepository by lazy { SettingsRepository(appContext) }
     val database by lazy { JarvisDatabase.getInstance(appContext) }
@@ -352,6 +358,12 @@ class AppContainer(context: Context) {
     private val _coreState = MutableStateFlow(JarvisCoreState.IDLE)
     val coreState: StateFlow<JarvisCoreState> = _coreState.asStateFlow()
 
+    private val _avatarMood = MutableStateFlow(AvatarMood.IDLE)
+    val avatarMood: StateFlow<AvatarMood> = _avatarMood.asStateFlow()
+
+    private val _lastReactionText = MutableStateFlow("")
+    val lastReactionText: StateFlow<String> = _lastReactionText.asStateFlow()
+
     private val _streamingReply = MutableStateFlow("")
     val streamingReply: StateFlow<String> = _streamingReply.asStateFlow()
 
@@ -360,12 +372,25 @@ class AppContainer(context: Context) {
 
     fun setCoreState(state: JarvisCoreState) {
         _coreState.value = state
+        _avatarMood.value = AvatarMood.fromCoreState(state, _lastReactionText.value)
+    }
+
+    fun updateAvatarReaction(text: String, overrideMood: AvatarMood? = null) {
+        val snippet = text.trim()
+            .replace(Regex("\\s+"), " ")
+            .take(44)
+        if (snippet.isNotEmpty()) {
+            _lastReactionText.value = snippet
+        }
+        _avatarMood.value = overrideMood ?: AvatarMood.fromCoreState(_coreState.value, text)
     }
 
     fun recordError(message: String) {
         Log.e("JarvisCore", message)
         _lastErrorLog.value = message
         _coreState.value = JarvisCoreState.ERROR
+        _lastReactionText.value = message.take(42)
+        _avatarMood.value = AvatarMood.ERROR
     }
 
     suspend fun handleUserCommand(
@@ -388,32 +413,42 @@ class AppContainer(context: Context) {
             .map { ChatTurn(role = it.role, text = it.text) }
         memoryRepository.addChatMessage("USER", trimmed, conversationId = conversationId)
         _coreState.value = JarvisCoreState.THINKING
+        val incomingMood = AvatarMood.fromText(trimmed)
+        _avatarMood.value = if (incomingMood == AvatarMood.IDLE) AvatarMood.THINKING else incomingMood
+        _lastReactionText.value = "Hmm, thinking..."
 
         return when (val intent = taskPlanner.plan(trimmed)) {
             is ParsedCommandIntent.MultiTask -> {
                 _coreState.value = JarvisCoreState.EXECUTING
+                _avatarMood.value = AvatarMood.TECH
                 val planSummary = "Planned ${intent.tasks.size} autonomous task(s): " +
                     intent.tasks.joinToString(" -> ") { it.targetApp }
+                _lastReactionText.value = planSummary.take(42)
                 memoryRepository.addChatMessage("JARVIS", planSummary, conversationId = conversationId)
 
                 multiTaskEngine.enqueueAndRun(
                     tasks = intent.tasks,
                     onSpeakPrompt = { prompt ->
                         if (speakReply && settings.neuralAutoSpeakReplies) {
-                            speakWithOfflineNeuralVoice(prompt, settings)
+                            voiceScope.launch { speakWithBestVoice(prompt, settings) }
                         }
                     },
                     onAllFinished = { finalSummary ->
-                        _coreState.value = if (finalSummary.contains("failure", ignoreCase = true)) {
+                        val failed = finalSummary.contains("failure", ignoreCase = true)
+                        _coreState.value = if (failed) {
                             _lastErrorLog.value = finalSummary
                             JarvisCoreState.ERROR
                         } else {
                             JarvisCoreState.IDLE
                         }
+                        _avatarMood.value = if (failed) AvatarMood.ERROR else AvatarMood.HAPPY
+                        _lastReactionText.value = finalSummary.take(42)
                         if (speakReply && settings.neuralAutoSpeakReplies) {
-                            speakWithOfflineNeuralVoice(finalSummary, settings) {
-                                if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
-                                    WakeWordService.resumeListening(appContext)
+                            voiceScope.launch {
+                                speakWithBestVoice(finalSummary, settings) {
+                                    if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
+                                        WakeWordService.resumeListening(appContext)
+                                    }
                                 }
                             }
                         } else if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
@@ -426,6 +461,7 @@ class AppContainer(context: Context) {
             is ParsedCommandIntent.ScreenQuery -> {
                 val aiResult = screenUnderstandingEngine.inspectAndAnalyze(intent.question)
                 memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse, conversationId = conversationId)
+                updateAvatarReaction(aiResult.text, AvatarMood.fromText(aiResult.text))
                 speakAndResume(aiResult.text, speakReply && settings.neuralAutoSpeakReplies, settings)
                 aiResult.text
             }
@@ -444,7 +480,12 @@ class AppContainer(context: Context) {
                         memoryContext = memContext,
                         languageCode = settings.language.code,
                         activeTaskSummary = activeSummary,
-                        onPartialText = { partial -> _streamingReply.value = partial }
+                        onPartialText = { partial ->
+                            _streamingReply.value = partial
+                            _avatarMood.value = AvatarMood.fromText(partial).let {
+                                if (it == AvatarMood.IDLE) AvatarMood.SPEAKING else it
+                            }
+                        }
                     )
                 } else {
                     repo.generateChatReply(
@@ -462,8 +503,13 @@ class AppContainer(context: Context) {
                 memoryRepository.addChatMessage("JARVIS", aiResult.text, requiresFirebaseNotice = aiResult.isSampleResponse, conversationId = conversationId)
                 if (aiResult.text.startsWith("AI Error:")) {
                     _coreState.value = JarvisCoreState.ERROR
+                    _avatarMood.value = AvatarMood.ERROR
+                    _lastReactionText.value = "Connection issue"
                     aiResult.text
                 } else {
+                    val replyMood = AvatarMood.fromText(aiResult.text)
+                    _avatarMood.value = if (replyMood == AvatarMood.IDLE) AvatarMood.HAPPY else replyMood
+                    _lastReactionText.value = aiResult.text.replace(Regex("\\s+"), " ").take(42)
                     speakAndResume(aiResult.text, speakReply && settings.neuralAutoSpeakReplies, settings)
                     aiResult.text
                 }
@@ -481,23 +527,84 @@ class AppContainer(context: Context) {
         allowCellularDownload = settings.neuralAllowCellular
     )
 
-    private fun speakWithOfflineNeuralVoice(
+    private fun speakWithSystemTts(
         text: String,
         settings: com.example.settings.JarvisSettings,
         onDone: (() -> Unit)? = null
     ) {
-        if (!speechController.isModelInstalled()) {
-            // Do NOT fall back to Android/Google/Samsung system TTS!
+        val cleanText = text
+            .replace(Regex("[*_#`]+"), "")
+            .trim()
+        if (cleanText.isEmpty()) {
             onDone?.invoke()
             return
         }
         _coreState.value = JarvisCoreState.SPEAKING
-        speechController.speak(
-            text = text,
-            settings = toVoiceSettings(settings),
-            onError = { msg -> _lastErrorLog.value = msg },
+        _avatarMood.value = AvatarMood.SPEAKING
+        ttsEngine.speak(
+            text = cleanText,
+            languageCode = settings.language.code,
+            speed = (settings.ttsSpeed * 0.98f).coerceIn(0.75f, 1.35f),
+            volume = settings.ttsVolume.coerceIn(0.3f, 1.0f),
+            voiceName = settings.ttsVoiceName,
             onDone = { onDone?.invoke() }
         )
+    }
+
+    private suspend fun speakWithBestVoice(
+        text: String,
+        settings: com.example.settings.JarvisSettings,
+        onDone: (() -> Unit)? = null
+    ) {
+        val cleanText = text.replace(Regex("[*_#`]+"), "").trim()
+        if (cleanText.isEmpty()) {
+            onDone?.invoke()
+            return
+        }
+        _coreState.value = JarvisCoreState.SPEAKING
+        _avatarMood.value = AvatarMood.SPEAKING
+
+        val elevenCfg = elevenLabsConfigManager.config.value
+        val hasElevenKey = elevenLabsConfigManager.hasApiKey()
+
+        // Tier 1: ElevenLabs Neural Voice when enabled and configured
+        if (elevenCfg.enabled && hasElevenKey) {
+            val played = elevenLabsTtsManager.speak(
+                text = cleanText,
+                onFallbackRequested = { fallbackText ->
+                    speakWithOfflineOrSystemVoice(fallbackText, settings, onDone)
+                },
+                onDone = { onDone?.invoke() },
+                onError = { msg -> _lastErrorLog.value = msg }
+            )
+            if (played) return
+            return
+        }
+
+        // Tier 2 -> Tier 3: Offline Neural Voice or Android System TTS out-of-the-box
+        speakWithOfflineOrSystemVoice(cleanText, settings, onDone)
+    }
+
+    private fun speakWithOfflineOrSystemVoice(
+        text: String,
+        settings: com.example.settings.JarvisSettings,
+        onDone: (() -> Unit)? = null
+    ) {
+        if (speechController.isModelInstalled()) {
+            _coreState.value = JarvisCoreState.SPEAKING
+            _avatarMood.value = AvatarMood.SPEAKING
+            speechController.speak(
+                text = text,
+                settings = toVoiceSettings(settings),
+                onError = { msg ->
+                    _lastErrorLog.value = msg
+                    speakWithSystemTts(text, settings, onDone)
+                },
+                onDone = { onDone?.invoke() }
+            )
+        } else {
+            speakWithSystemTts(text, settings, onDone)
+        }
     }
 
     private suspend fun speakAndResume(
@@ -505,15 +612,20 @@ class AppContainer(context: Context) {
         speakReply: Boolean,
         settings: com.example.settings.JarvisSettings
     ) {
-        if (speakReply && speechController.isModelInstalled()) {
-            speakWithOfflineNeuralVoice(text, settings) {
+        val reactionMood = AvatarMood.fromText(text).let {
+            if (it == AvatarMood.IDLE) AvatarMood.HAPPY else it
+        }
+        if (speakReply) {
+            speakWithBestVoice(text, settings) {
                 _coreState.value = JarvisCoreState.SUCCESS
+                _avatarMood.value = reactionMood
                 if (settings.wakeWordEnabled && permissionManager.isMicrophoneGranted()) {
                     WakeWordService.resumeListening(appContext)
                 }
             }
         } else {
             _coreState.value = JarvisCoreState.SUCCESS
+            _avatarMood.value = reactionMood
             delay(850L)
             if (_coreState.value == JarvisCoreState.SUCCESS) {
                 _coreState.value = JarvisCoreState.IDLE

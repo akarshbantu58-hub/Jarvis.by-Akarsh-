@@ -109,7 +109,8 @@ fun rememberEffectiveAnimationIntensity(requested: AnimationIntensity): Animatio
 }
 
 /**
- * Ambient deep-space nebula backdrop for JARVIS Liquid Glass screens.
+ * Full-screen animated shader gradient backdrop (`GradientBackground` + subtle dark scrim)
+ * applied globally across JARVIS screens and the voice invocation activity.
  */
 @Composable
 fun LiquidGlassBackdrop(
@@ -117,87 +118,17 @@ fun LiquidGlassBackdrop(
     intensity: AnimationIntensity = AnimationIntensity.BALANCED,
     content: @Composable () -> Unit
 ) {
-    val effective = rememberEffectiveAnimationIntensity(intensity)
-    val accent = MaterialTheme.colorScheme.primary
     val bg = MaterialTheme.colorScheme.background
-    val surface = MaterialTheme.colorScheme.surface
-
-    val drift = if (effective == AnimationIntensity.LOW) {
-        0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "glass_backdrop_drift")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(14000, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "backdrop_drift_val"
-        ).value
+    val isDark = remember(bg) {
+        (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
     }
+    val palette = if (isDark) ShaderGradientPalette.PaperDark else ShaderGradientPalette.PaperLight
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(bg)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        bg,
-                        surface.copy(alpha = 0.86f),
-                        bg
-                    )
-                )
-            )
-
-            // Soft primary red ambient upper bloom
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accent.copy(alpha = 0.14f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * (0.24f + drift * 0.16f), h * 0.14f),
-                    radius = w * 0.72f
-                ),
-                radius = w * 0.72f,
-                center = Offset(w * (0.24f + drift * 0.16f), h * 0.14f)
-            )
-
-            // Soft solar orange/amber bloom
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFF8A24).copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * (0.80f - drift * 0.14f), h * 0.30f),
-                    radius = w * 0.68f
-                ),
-                radius = w * 0.68f,
-                center = Offset(w * (0.80f - drift * 0.14f), h * 0.30f)
-            )
-
-            // Subtle deep crimson bottom horizon depth
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFA81724).copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.50f, h * 0.94f),
-                    radius = w * 0.78f
-                ),
-                radius = w * 0.78f,
-                center = Offset(w * 0.50f, h * 0.94f)
-            )
-        }
+    Box(modifier = modifier.fillMaxSize()) {
+        GradientBackground(
+            palette = palette,
+            intensity = intensity
+        )
         content()
     }
 }
@@ -337,7 +268,8 @@ data class GlassNavDestination(
 )
 
 /**
- * Floating translucent capsule navigation bar styled in Liquid Glass.
+ * Floating translucent capsule navigation bar styled with a wider beveled
+ * refractive glass rim, subtle chromatic edge dispersion, and frosted active lens bubble.
  */
 @Composable
 fun GlassNavigationBar(
@@ -346,81 +278,123 @@ fun GlassNavigationBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(34.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f),
-            border = BorderStroke(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.32f),
-                        accent.copy(alpha = 0.34f),
-                        Color(0xFFFF8A24).copy(alpha = 0.28f)
-                    )
-                )
-            ),
-            shadowElevation = 16.dp
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(42.dp))
+                .background(Color(0xFF101319).copy(alpha = 0.52f))
         ) {
-            Box {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .blur(18.dp)
-                            .background(Color.White.copy(alpha = 0.04f))
-                    )
-                }
-                Row(
+            // Optional OS blur behind the refractive lens bar (Android 12+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.10f),
-                                    Color.Transparent
-                                )
-                            )
+                        .matchParentSize()
+                        .blur(22.dp)
+                        .background(Color.White.copy(alpha = 0.05f))
+                )
+            }
+
+            // Wide beveled refractive glass rim & specular top/bottom lens curves
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val r = size.height / 2f
+                // Soft internal chromatic amber/cyan caustic sheen
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFF67D8FF).copy(alpha = 0.10f),
+                            Color(0xFFFFB347).copy(alpha = 0.11f),
+                            Color(0xFFFF8A24).copy(alpha = 0.09f),
+                            Color(0xFF67D8FF).copy(alpha = 0.10f)
                         )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    items.forEach { item ->
-                        val selected = item.id == selectedId
-                        val tint by animateColorAsState(
-                            targetValue = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(220),
-                            label = "nav_tint_${item.id}"
+                    ),
+                    cornerRadius = CornerRadius(r, r)
+                )
+                // Wide refractive outer bevel band
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.07f),
+                            Color.White.copy(alpha = 0.05f),
+                            Color.White.copy(alpha = 0.28f)
                         )
-                        val pillAlpha by animateFloatAsState(
-                            targetValue = if (selected) 0.18f else 0f,
-                            animationSpec = tween(220),
-                            label = "nav_pill_${item.id}"
+                    ),
+                    topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
+                    size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
+                    cornerRadius = CornerRadius(r - 2.dp.toPx(), r - 2.dp.toPx()),
+                    style = Stroke(width = 4.dp.toPx())
+                )
+                // Crisp specular outer hairline edge
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.58f),
+                            Color(0xFF7DD3FC).copy(alpha = 0.28f),
+                            Color(0xFFFFB347).copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.48f)
                         )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = pillAlpha * 0.45f),
-                                            accent.copy(alpha = pillAlpha)
-                                        )
+                    ),
+                    topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                    size = Size(size.width - 1.5.dp.toPx(), size.height - 1.5.dp.toPx()),
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { item ->
+                    val selected = item.id == selectedId
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+                        animationSpec = tween(220),
+                        label = "nav_tint_${item.id}"
+                    )
+                    val bubbleAlpha by animateFloatAsState(
+                        targetValue = if (selected) 0.22f else 0f,
+                        animationSpec = tween(240),
+                        label = "nav_bubble_${item.id}"
+                    )
+                    val rimAlpha by animateFloatAsState(
+                        targetValue = if (selected) 0.42f else 0f,
+                        animationSpec = tween(240),
+                        label = "nav_rim_${item.id}"
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(30.dp))
+                            .clickable { onSelect(item.id) }
+                            .semantics { contentDescription = item.label },
+                        shape = RoundedCornerShape(30.dp),
+                        color = Color.White.copy(alpha = bubbleAlpha),
+                        border = if (selected) {
+                            BorderStroke(
+                                1.dp,
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = rimAlpha),
+                                        Color.White.copy(alpha = rimAlpha * 0.28f),
+                                        Color.White.copy(alpha = rimAlpha * 0.65f)
                                     )
                                 )
-                                .clickable { onSelect(item.id) }
-                                .semantics { contentDescription = item.label },
+                            )
+                        } else null
+                    ) {
+                        Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -435,7 +409,8 @@ fun GlassNavigationBar(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = tint,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
                     }

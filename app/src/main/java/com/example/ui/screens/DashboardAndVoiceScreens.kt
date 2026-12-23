@@ -83,11 +83,14 @@ import com.example.core.JarvisCoreState
 import com.example.core.PermissionKind
 import com.example.settings.AssistantLanguage
 import com.example.ui.JarvisViewModel
+import com.example.ui.components.AgentStatusRow
 import com.example.ui.components.AnimatedAIOrb
 import com.example.ui.components.ConnectionStatusCard
 import com.example.ui.components.FirebaseNoticeBanner
 import com.example.ui.components.GlassButton
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidMetalSendButton
+import com.example.ui.components.RainbowGlowButton
 import com.example.ui.components.GlassSettingsPanel
 import com.example.ui.components.GlassTextField
 import com.example.ui.components.GlassToggle
@@ -263,7 +266,25 @@ fun DashboardScreen(
                         .height(34.dp)
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                if (coreState == JarvisCoreState.THINKING || coreState == JarvisCoreState.EXECUTING) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    AgentStatusRow(
+                        label = if (coreState == JarvisCoreState.THINKING) "Calculating..." else "Executing...",
+                        orbSize = 40.dp,
+                        active = true
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                RainbowGlowButton(
+                    text = "Think with AI",
+                    onClick = onOpenChat,
+                    intensity = settings.animationIntensity,
+                    modifier = Modifier.fillMaxWidth(0.72f),
+                    testTag = "dashboard_think_with_ai_button"
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -454,7 +475,7 @@ fun DashboardScreen(
                         }
                     ),
                     trailingIcon = {
-                        IconButton(
+                        LiquidMetalSendButton(
                             onClick = {
                                 if (quickCommand.isNotBlank()) {
                                     viewModel.sendCommand(quickCommand, speakReply = true)
@@ -462,16 +483,11 @@ fun DashboardScreen(
                                     onOpenChat()
                                 }
                             },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("dashboard_send_command_button")
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send command",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                            enabled = quickCommand.isNotBlank(),
+                            size = 48.dp,
+                            contentDescriptionLabel = "Send command",
+                            testTag = "dashboard_send_command_button"
+                        )
                     },
                     testTag = "dashboard_command_input"
                 )

@@ -96,7 +96,12 @@ import com.example.ui.JarvisViewModel
 import com.example.ui.components.AnimatedAIOrb
 import com.example.ui.components.GlassBottomSheet
 import com.example.ui.components.GlassButton
+import com.example.ui.components.AgentStatusRow
+import com.example.ui.components.AvatarShape
+import com.example.ui.components.AvatarSize
 import com.example.ui.components.GlassCard
+import com.example.ui.components.JarvisAvatar
+import com.example.ui.components.LiquidMetalSendButton
 import com.example.ui.components.GlassTextField
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VoiceWaveform
@@ -112,6 +117,7 @@ fun PremiumChatScreen(
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val coreState by viewModel.coreState.collectAsStateWithLifecycle()
+    val avatarMood by viewModel.avatarMood.collectAsStateWithLifecycle()
     val isListening by viewModel.isVoiceListening.collectAsStateWithLifecycle()
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val rms by viewModel.voiceRmsLevel.collectAsStateWithLifecycle()
@@ -241,20 +247,23 @@ fun PremiumChatScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                AnimatedAIOrb(
-                                    state = coreState,
+                                JarvisAvatar(
+                                    mood = avatarMood,
+                                    size = AvatarSize.MD,
+                                    shape = AvatarShape.SQUIRCLE,
                                     audioLevel = when {
                                         isListening -> rms
-                                        isSpeaking -> neuralLevel
+                                        isSpeaking -> neuralLevel.coerceAtLeast(0.42f)
                                         else -> 0f
                                     },
-                                    intensity = settings.animationIntensity,
-                                    size = 50.dp,
-                                    showLabel = false,
                                     onClick = {
-                                        if (isListening) viewModel.stopVoiceListening()
-                                        else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
+                                        when {
+                                            isSpeaking -> viewModel.stopSpeaking()
+                                            isListening -> viewModel.stopVoiceListening()
+                                            else -> micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("chat_header_avatar")
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -269,8 +278,8 @@ fun PremiumChatScreen(
                                             isListening -> "Listening..."
                                             coreState == JarvisCoreState.THINKING -> "Thinking..."
                                             streamingReply.isNotBlank() -> "Responding..."
-                                            isSpeaking -> "Speaking offline..."
-                                            else -> "Online AI • Voice: ${voiceModelStatus.label}"
+                                            isSpeaking -> "Speaking..."
+                                            else -> "Voice ready • ${avatarMood.label}"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
@@ -446,6 +455,16 @@ fun PremiumChatScreen(
                             }
                         }
 
+                        if (coreState == JarvisCoreState.THINKING && streamingReply.isBlank()) {
+                            item(key = "thinking_spark_indicator") {
+                                AgentStatusRow(
+                                    label = "Calculating...",
+                                    orbSize = 44.dp,
+                                    active = true
+                                )
+                            }
+                        }
+
                         if (streamingReply.isNotBlank()) {
                             item(key = "streaming_bubble") {
                                 GlassCard(
@@ -454,12 +473,12 @@ fun PremiumChatScreen(
                                     contentPadding = PaddingValues(14.dp),
                                     modifier = Modifier.fillMaxWidth(0.92f)
                                 ) {
-                                    Text(
-                                        "J.A.R.V.I.S. • STREAMING",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                    AgentStatusRow(
+                                        label = "Responding...",
+                                        orbSize = 30.dp,
+                                        active = true,
+                                        modifier = Modifier.padding(bottom = 6.dp)
                                     )
-                                    Spacer(Modifier.height(4.dp))
                                     Text(streamingReply, style = MaterialTheme.typography.bodyLarge)
                                 }
                             }
@@ -573,7 +592,7 @@ fun PremiumChatScreen(
                                     tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                 )
                             }
-                            IconButton(
+                            LiquidMetalSendButton(
                                 onClick = {
                                     if (inputText.isNotBlank()) {
                                         viewModel.sendCommandInActiveThread(inputText)
@@ -581,14 +600,10 @@ fun PremiumChatScreen(
                                     }
                                 },
                                 enabled = inputText.isNotBlank(),
-                                modifier = Modifier.size(48.dp).testTag("chat_send_button")
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send message",
-                                    tint = if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                                size = 48.dp,
+                                contentDescriptionLabel = "Send message",
+                                testTag = "chat_send_button"
+                            )
                         }
                     }
                     Spacer(Modifier.height(4.dp))

@@ -93,6 +93,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.AvatarShape
+import com.example.ui.components.AvatarSize
+import com.example.ui.components.FloatingBouncingAvatarOverlay
+import com.example.ui.components.JarvisAvatar
 
 data class OverlayCallbacks(
     val onDragDelta: (dx: Float, dy: Float) -> Unit,
@@ -306,6 +310,19 @@ fun CompactFloatingCapsule(
             )
         }
 
+        // Bouncing expressive AI avatar floating directly above the compact capsule
+        FloatingBouncingAvatarOverlay(
+            mood = state.avatarMood,
+            reactionText = state.latestReactionLabel.ifBlank {
+                if (state.visualState == OverlayVisualState.IDLE) "" else state.statusLabel
+            },
+            audioLevel = state.activeAudioLevel,
+            avatarSize = AvatarSize.MD,
+            avatarShape = AvatarShape.SQUIRCLE,
+            draggable = false,
+            onAvatarTap = callbacks.onMicTap
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -474,6 +491,14 @@ fun ExpandedFloatingCapsule(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
+                        JarvisAvatar(
+                            mood = state.avatarMood,
+                            size = AvatarSize.SM,
+                            shape = AvatarShape.SQUIRCLE,
+                            audioLevel = state.activeAudioLevel,
+                            onClick = callbacks.onMicTap,
+                            modifier = Modifier.testTag("overlay_expanded_avatar")
+                        )
                         val dotColor = when (state.visualState) {
                             OverlayVisualState.ERROR -> OverlayPalette.ErrorAccent
                             OverlayVisualState.WAITING_APPROVAL -> OverlayPalette.ApprovalAccent
@@ -483,7 +508,7 @@ fun ExpandedFloatingCapsule(
                         }
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(dotColor)
                         )

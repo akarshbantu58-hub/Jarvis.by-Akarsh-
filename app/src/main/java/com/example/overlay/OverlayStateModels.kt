@@ -3,6 +3,7 @@ package com.example.overlay
 import androidx.compose.ui.graphics.Color
 import com.example.core.JarvisCoreState
 import com.example.settings.AssistantLanguage
+import com.example.ui.components.AvatarMood
 import kotlin.math.roundToInt
 
 /**
@@ -79,7 +80,9 @@ data class OverlayUiState(
     val orbSizeDp: Int = 64,
     val isScreenAnalyzing: Boolean = false,
     val language: AssistantLanguage = AssistantLanguage.EN_IN,
-    val statusLabel: String = "Ready"
+    val statusLabel: String = "Ready",
+    val avatarMood: AvatarMood = AvatarMood.IDLE,
+    val latestReactionLabel: String = ""
 ) {
     /** Active real audio level from whichever real engine is active (mic or neural TTS). */
     val activeAudioLevel: Float
