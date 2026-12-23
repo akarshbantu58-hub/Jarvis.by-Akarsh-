@@ -20,6 +20,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -133,9 +136,12 @@ fun LiquidGlassBackdrop(
     }
 }
 
+enum class GlassButtonSize { SM, DEFAULT, LG, ICON }
+
 /**
- * Core Apple-inspired Liquid Glass card with translucent frosted depth,
- * specular top highlight, iridescent optional accent rim, and realistic shadow.
+ * Core semi-transparent liquid glass card inspired by the conic-rim glass spec:
+ * airy translucent angled fill (-75°), dual opposing conic specular border,
+ * soft inner edge bevel, and subtle top sheen so the animated shader shines through.
  */
 @Composable
 fun GlassCard(
@@ -147,46 +153,91 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val borderBrush = if (highlightBorder) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.42f),
-                accent.copy(alpha = 0.78f),
-                Color(0xFFFF8A24).copy(alpha = 0.55f)
-            )
+    val bg = MaterialTheme.colorScheme.background
+    val isDark = remember(bg) {
+        (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f),
+        label = "glass_card_scale"
+    )
+
+    val cardBaseColor = if (isDark) {
+        Color.White.copy(alpha = if (highlightBorder) 0.11f else 0.075f)
+    } else {
+        Color.White.copy(alpha = if (highlightBorder) 0.52f else 0.38f)
+    }
+
+    val conicBorderBrush = if (highlightBorder) {
+        Brush.sweepGradient(
+            0.00f to Color.White.copy(alpha = 0.62f),
+            0.14f to accent.copy(alpha = 0.38f),
+            0.35f to Color.White.copy(alpha = 0.06f),
+            0.50f to Color.White.copy(alpha = 0.56f),
+            0.66f to Color(0xFFFF8A24).copy(alpha = 0.34f),
+            0.86f to Color.White.copy(alpha = 0.08f),
+            1.00f to Color.White.copy(alpha = 0.62f)
         )
     } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.25f),
-                Color.White.copy(alpha = 0.06f),
-                accent.copy(alpha = 0.18f)
-            )
+        Brush.sweepGradient(
+            0.00f to Color.White.copy(alpha = if (isDark) 0.42f else 0.68f),
+            0.12f to Color.White.copy(alpha = 0.06f),
+            0.38f to Color.White.copy(alpha = 0.05f),
+            0.50f to Color.White.copy(alpha = if (isDark) 0.38f else 0.60f),
+            0.65f to Color.White.copy(alpha = 0.05f),
+            0.88f to Color.White.copy(alpha = 0.06f),
+            1.00f to Color.White.copy(alpha = if (isDark) 0.42f else 0.68f)
         )
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .then(
-                if (onClick != null) Modifier.clip(RoundedCornerShape(cornerRadius)).clickable(onClick = onClick)
-                else Modifier
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(cornerRadius))
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onClick
+                        )
+                } else {
+                    Modifier
+                }
             ),
         shape = RoundedCornerShape(cornerRadius),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
-        border = BorderStroke(1.dp, borderBrush),
+        color = cardBaseColor,
+        border = BorderStroke(1.dp, conicBorderBrush),
         tonalElevation = 0.dp,
-        shadowElevation = if (highlightBorder) 14.dp else 8.dp
+        shadowElevation = if (highlightBorder) 10.dp else 5.dp
     ) {
         Box(
             modifier = Modifier
                 .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.11f),
-                            accent.copy(alpha = 0.04f),
-                            Color.Transparent
-                        )
+                    Brush.linearGradient(
+                        colors = if (isDark) {
+                            listOf(
+                                Color.White.copy(alpha = 0.06f),
+                                Color.White.copy(alpha = 0.14f),
+                                Color.White.copy(alpha = 0.04f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.18f),
+                                Color.White.copy(alpha = 0.34f),
+                                Color.White.copy(alpha = 0.14f)
+                            )
+                        },
+                        start = Offset(0f, 0f),
+                        end = Offset(900f, 260f)
                     )
                 )
                 .padding(contentPadding)
@@ -197,7 +248,9 @@ fun GlassCard(
 }
 
 /**
- * Translucent Liquid Glass pill button with luminous specular border.
+ * Semi-transparent Liquid Glass pill button faithfully implementing the conic-rim
+ * glass-button aesthetic: angled translucent fill (-75°), dual opposing conic specular
+ * border (--angle-1), diagonal screen sheen sweep (--angle-2), 3D press tilt & scale.
  */
 @Composable
 fun GlassButton(
@@ -205,56 +258,138 @@ fun GlassButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     primary: Boolean = false,
+    size: GlassButtonSize = GlassButtonSize.DEFAULT,
     testTag: String? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val bg = MaterialTheme.colorScheme.background
+    val isDark = remember(bg) {
+        (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
+        label = "glass_btn_scale"
+    )
+    val tiltX by animateFloatAsState(
+        targetValue = if (pressed && enabled) 12f else 0f,
+        animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f),
+        label = "glass_btn_tilt"
+    )
+    val sheenShift by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.45f else 0f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "glass_btn_sheen"
+    )
+
+    val minHeight = when (size) {
+        GlassButtonSize.SM -> 48.dp
+        GlassButtonSize.DEFAULT -> 48.dp
+        GlassButtonSize.LG -> 56.dp
+        GlassButtonSize.ICON -> 48.dp
+    }
+    val hPadding = when (size) {
+        GlassButtonSize.SM -> 16.dp
+        GlassButtonSize.DEFAULT -> 22.dp
+        GlassButtonSize.LG -> 30.dp
+        GlassButtonSize.ICON -> 12.dp
+    }
+
     val bgBrush = when {
-        !enabled -> Brush.horizontalGradient(
+        !enabled -> Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                Color.White.copy(alpha = 0.04f),
+                Color.White.copy(alpha = 0.06f)
             )
         )
-        primary -> Brush.horizontalGradient(
+        primary -> Brush.linearGradient(
             listOf(
-                Color(0xFFA81724).copy(alpha = 0.95f),
-                accent.copy(alpha = 0.95f),
-                Color(0xFFFF8A24).copy(alpha = 0.92f)
+                Color(0xFFA81724).copy(alpha = if (isDark) 0.42f else 0.72f),
+                accent.copy(alpha = if (isDark) 0.50f else 0.78f),
+                Color(0xFFFF8A24).copy(alpha = if (isDark) 0.38f else 0.68f)
             )
         )
-        else -> Brush.verticalGradient(
+        isDark -> Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.14f),
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
+                Color.White.copy(alpha = 0.055f),
+                Color.White.copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.055f)
+            )
+        )
+        else -> Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.54f),
+                Color.White.copy(alpha = 0.28f)
             )
         )
     }
-    val borderBrush = if (primary) {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.60f), accent.copy(alpha = 0.70f)))
-    } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), accent.copy(alpha = 0.22f)))
-    }
+
+    val conicBorderBrush = Brush.sweepGradient(
+        0.00f to Color.White.copy(alpha = if (pressed) 0.72f else 0.52f),
+        0.10f to Color.Transparent,
+        0.40f to Color.Transparent,
+        0.50f to Color.White.copy(alpha = if (pressed) 0.68f else 0.48f),
+        0.60f to Color.Transparent,
+        0.92f to Color.Transparent,
+        1.00f to Color.White.copy(alpha = if (pressed) 0.72f else 0.52f)
+    )
 
     Surface(
         modifier = modifier
-            .height(48.dp)
+            .height(minHeight)
+            .then(if (size == GlassButtonSize.ICON) Modifier.width(minHeight) else Modifier)
+            .graphicsLayer {
+                cameraDistance = 12f * density
+                scaleX = scale
+                scaleY = scale
+                rotationX = tiltX
+            }
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clip(RoundedCornerShape(50))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            ),
         shape = RoundedCornerShape(50),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, borderBrush),
-        shadowElevation = if (primary && enabled) 10.dp else 4.dp
+        border = BorderStroke(1.2.dp, conicBorderBrush),
+        shadowElevation = if (pressed) 2.dp else if (primary && enabled) 10.dp else 5.dp
     ) {
-        Row(
-            modifier = Modifier
-                .background(bgBrush)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-            content = content
-        )
+        Box(
+            modifier = Modifier.background(bgBrush)
+        ) {
+            // Diagonal screen sheen highlight (--angle-2 sweep)
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val offset = sheenShift * this.size.width * 0.6f
+                drawRect(
+                    brush = Brush.linearGradient(
+                        0.0f to Color.Transparent,
+                        0.40f to Color.White.copy(alpha = 0.02f),
+                        0.50f to Color.White.copy(alpha = if (pressed) 0.34f else 0.18f),
+                        0.60f to Color.Transparent,
+                        1.0f to Color.Transparent,
+                        start = Offset(-this.size.width * 0.25f + offset, 0f),
+                        end = Offset(this.size.width * 0.95f + offset, this.size.height)
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .height(minHeight)
+                    .padding(horizontal = hPadding, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content
+            )
+        }
     }
 }
 
@@ -289,7 +424,7 @@ fun GlassNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(42.dp))
-                .background(Color(0xFF101319).copy(alpha = 0.52f))
+                .background(Color.White.copy(alpha = 0.08f))
         ) {
             // Optional OS blur behind the refractive lens bar (Android 12+)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -504,14 +639,16 @@ fun GlassTextField(
             .fillMaxWidth()
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.54f),
+        color = Color.White.copy(alpha = 0.08f),
         border = BorderStroke(
             1.dp,
-            Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.28f),
-                    accent.copy(alpha = 0.28f)
-                )
+            Brush.sweepGradient(
+                0.00f to Color.White.copy(alpha = 0.45f),
+                0.15f to accent.copy(alpha = 0.20f),
+                0.42f to Color.White.copy(alpha = 0.05f),
+                0.50f to Color.White.copy(alpha = 0.40f),
+                0.75f to accent.copy(alpha = 0.14f),
+                1.00f to Color.White.copy(alpha = 0.45f)
             )
         )
     ) {

@@ -187,6 +187,44 @@ fun GradientBackground(
                 .fillMaxSize()
                 .background(palette.scrimColor)
         )
+
+        // Subtle 30dp dotted grid texture matching DottedBackground SVG pattern
+        val isDark = remember(palette.base) {
+            (0.299f * palette.base.red + 0.587f * palette.base.green + 0.114f * palette.base.blue) < 0.5f
+        }
+        DottedGridOverlay(
+            dotColor = if (isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.11f)
+        )
+    }
+}
+
+/**
+ * Native Compose port of the 30px SVG dot-grid pattern overlay.
+ */
+@Composable
+fun DottedGridOverlay(
+    dotColor: Color = Color.White.copy(alpha = 0.13f),
+    spacingDp: Float = 30f,
+    radiusDp: Float = 1f,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val spacingPx = spacingDp * density
+        val radiusPx = (radiusDp * density).coerceAtLeast(1f)
+        val startOffset = 2f * density
+        var y = startOffset
+        while (y < size.height) {
+            var x = startOffset
+            while (x < size.width) {
+                drawCircle(
+                    color = dotColor,
+                    radius = radiusPx,
+                    center = Offset(x, y)
+                )
+                x += spacingPx
+            }
+            y += spacingPx
+        }
     }
 }
 

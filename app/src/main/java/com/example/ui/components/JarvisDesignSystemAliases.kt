@@ -136,8 +136,17 @@ fun StatusPill(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = color.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(
+            1.dp,
+            Brush.sweepGradient(
+                0.0f to Color.White.copy(alpha = 0.55f),
+                0.25f to color.copy(alpha = 0.45f),
+                0.5f to Color.White.copy(alpha = 0.35f),
+                0.75f to color.copy(alpha = 0.35f),
+                1.0f to Color.White.copy(alpha = 0.55f)
+            )
+        )
     ) {
         Text(
             text = label,
@@ -159,15 +168,18 @@ fun LiquidGlassCapsule(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(40.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        color = Color.White.copy(alpha = if (highlighted) 0.14f else 0.08f),
         border = BorderStroke(
             width = 1.dp,
-            brush = Brush.horizontalGradient(
-                if (highlighted) listOf(JarvisDeepRed, JarvisPrimaryRed, JarvisPrimaryOrange, JarvisAmber)
-                else listOf(Color.White.copy(alpha = 0.16f), JarvisPrimaryOrange.copy(alpha = 0.35f))
+            brush = Brush.sweepGradient(
+                if (highlighted) {
+                    listOf(Color.White.copy(alpha = 0.65f), JarvisPrimaryRed.copy(alpha = 0.55f), JarvisPrimaryOrange.copy(alpha = 0.55f), Color.White.copy(alpha = 0.65f))
+                } else {
+                    listOf(Color.White.copy(alpha = 0.46f), Color.Transparent, Color.White.copy(alpha = 0.38f), Color.Transparent, Color.White.copy(alpha = 0.46f))
+                }
             )
         ),
-        shadowElevation = if (highlighted) 14.dp else 8.dp
+        shadowElevation = if (highlighted) 10.dp else 5.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
